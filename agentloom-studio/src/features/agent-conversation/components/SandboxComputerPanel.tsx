@@ -483,7 +483,8 @@ function ProcessMonitorView({
             <TableHeader className="[&_tr]:border-0">
               <TableRow className="hover:bg-transparent">
                 <TableHead className="sticky top-0 z-10 border-b border-border bg-surface">PID</TableHead>
-                <TableHead className="sticky top-0 z-10 w-full border-b border-border bg-surface">命令</TableHead>
+                {/* 窄面板里其余列不换行，命令列保底宽度，放不下时表格横向滚动而不是逐字折行 */}
+                <TableHead className="sticky top-0 z-10 w-full min-w-40 border-b border-border bg-surface">命令</TableHead>
                 <TableHead className="sticky top-0 z-10 border-b border-border bg-surface">状态</TableHead>
                 <TableHead className="sticky top-0 z-10 border-b border-border bg-surface text-right">CPU</TableHead>
                 <TableHead className="sticky top-0 z-10 border-b border-border bg-surface text-right">MEM</TableHead>

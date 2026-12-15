@@ -183,7 +183,9 @@ export function ConversationLayout({
           <motion.div
             key="context-pane"
             {...panelSlideRight}
-            className="hidden flex-1 lg:flex"
+            // min-w-0：否则 flex 项的自动最小宽度取内容 min-content（进程表、指标徽标），
+            // 右栏会撑出容器被裁掉；收缩下限由内层列的 MIN_RIGHT_WIDTH 保证
+            className="hidden min-w-0 flex-1 lg:flex"
           >
             <ResizableDivider
               onResize={handleHorizontalResize}
