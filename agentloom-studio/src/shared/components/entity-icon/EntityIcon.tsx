@@ -16,15 +16,39 @@ export interface EntityIconProps {
   className?: string
 }
 
+const CODEPOINT_PATTERN = /^[0-9a-f]{1,6}(?:-[0-9a-f]{1,6})*$/i
+const MAX_CODEPOINT = 0x10ffff
+const VARIATION_SELECTOR_16 = 'fe0f'
+const EMOJI_CHAR_PATTERN = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u
+
+/**
+ * 把 icon 值规整为 Fluent Emoji 的 codepoint 文件名。
+ * 选择器存的是 "1f600" 形式；经 API / 导入写入的也可能是原生 emoji 字符（"😀"），
+ * 原样拼 CDN 地址必然 404，且回退时会把它当 hex 解析出 NaN。
+ */
+function toCodepoint(icon: string): string | null {
+  if (CODEPOINT_PATTERN.test(icon)) {
+    return icon.toLowerCase()
+  }
+  if (!EMOJI_CHAR_PATTERN.test(icon)) {
+    return null
+  }
+  const parts = Array.from(icon.trim())
+    .map((char) => char.codePointAt(0)?.toString(16))
+    .filter((hex): hex is string => !!hex && hex !== VARIATION_SELECTOR_16)
+  return parts.length > 0 ? parts.join('-') : null
+}
+
 /**
  * 将 Unicode codepoint hex 字符串转为原生 emoji 字符
- * 支持组合 codepoint (如 "1f1e8-1f1f3")
+ * 支持组合 codepoint (如 "1f1e8-1f1f3")；任一段非法时返回空串
  */
 function codePointToNative(codepoint: string): string {
-  return codepoint
-    .split('-')
-    .map((hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .join('')
+  const points = codepoint.split('-').map((hex) => parseInt(hex, 16))
+  if (points.some((point) => !Number.isInteger(point) || point < 0 || point > MAX_CODEPOINT)) {
+    return ''
+  }
+  return String.fromCodePoint(...points)
 }
 
 /**
@@ -58,9 +82,13 @@ export const EntityIcon = memo(function EntityIcon({
   }
 
   // emoji codepoint，渲染 Fluent 3D CDN 图片
+  const codepoint = toCodepoint(icon)
+  if (!codepoint) {
+    return <Fallback size={size} className={cn('shrink-0', className)} />
+  }
   return (
     <EmojiImage
-      codepoint={icon}
+      codepoint={codepoint}
       size={size}
       fallbackIcon={Fallback}
       className={className}
