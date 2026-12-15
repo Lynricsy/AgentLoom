@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# AgentLoom 的 Oryn orb 环境准备：可重复执行，非交互，不启动常驻进程，不做任何认证。
+# 覆盖范围与 CI（.github/workflows/ci.yml）一致：pnpm workspace 依赖 + 文档站依赖；
+# 另外预取 Go（firecracker-runtime）与 Rust（type-engine）依赖。
+# 不覆盖：server E2E（Testcontainers 需要 Docker）、Flutter/FVM（agentloom_mobile）。
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+step() {
+  printf '\n==> [%3ss] %s\n' "$SECONDS" "$*"
+}
+
+# ── 工具链 ─────────────────────────────────────────────
+step '检查 Node.js（CI 使用 Node 22，要求 ≥ 22）'
+node_major="$(node -p 'process.versions.node.split(".")[0]')"
+if ((node_major < 22)); then
+  echo "Node.js $(node --version) 过旧，需要 ≥ 22" >&2
+  exit 1
+fi
+echo "node $(node --version)"
+
+step '对齐 pnpm 版本（根 package.json 的 packageManager）'
+pnpm_want="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+pnpm_have="$(pnpm --version 2>/dev/null || true)"
+if [[ "$pnpm_have" != "$pnpm_want" ]]; then
+  echo "pnpm ${pnpm_have:-未安装} → $pnpm_want（装到 ~/.local）"
+  # 镜像登录 shell 的 PATH 已包含 ~/.local/bin
+  npm install --global --prefix "$HOME/.local" --no-fund --no-audit "pnpm@$pnpm_want"
+  export PATH="$HOME/.local/bin:$PATH"
+  hash -r
+fi
+echo "pnpm $(pnpm --version)"
+
+# ── JS 依赖 ────────────────────────────────────────────
+step '安装 pnpm workspace 依赖（prepare 会构建 contracts / api-client / plugin-sdk）'
+pnpm install --frozen-lockfile --config.confirmModulesPurge=false
+
+step '安装文档站依赖（agentloom-docs 是独立 workspace，自带 lockfile）'
+(cd agentloom-docs && pnpm install --frozen-lockfile --config.confirmModulesPurge=false)
+
+# ── Go / Rust 依赖预取 ────────────────────────────────
+step '预取 Go 模块（agentloom-firecracker-runtime）'
+(cd agentloom-firecracker-runtime && go mod download)
+
+step '预取 Rust crate（agentloom-type-engine，Cargo.lock 已被忽略）'
+(cd agentloom-type-engine && cargo fetch --quiet)
+
+# ── 环境文件 ──────────────────────────────────────────
+step '准备 Studio 开发服务器 .env（不覆盖已有文件）'
+[[ -f agentloom-studio/.env ]] || cp agentloom-studio/.env.example agentloom-studio/.env
+
+step "完成，用时 ${SECONDS}s"
