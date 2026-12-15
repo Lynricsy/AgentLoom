@@ -266,6 +266,8 @@ export const ReadonlyCanvas = memo(function ReadonlyCanvas({
         edges={edges}
         nodeTypes={nodeTypes}
         fitView
+        // 默认 minZoom 0.5 时大工作流在窄栏里放不下，fitView 被钳制只显示中间一段
+        minZoom={0.1}
         onNodeClick={(_event, node) => onSelectNode(node.id)}
         nodesDraggable={false}
         nodesConnectable={false}
