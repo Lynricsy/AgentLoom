@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AgentDefinitionController } from './agent-definition.controller';
 import type { AgentDefinitionService } from './agent-definition.service';
+import type { AgentPurgeService } from './agent-purge.service';
 import { ListAgentVersionsQuerySchema } from './dto';
 
 const VERSION_DTO = {
@@ -33,6 +34,7 @@ describe('AgentDefinitionController rollback', () => {
     };
     const controller = new AgentDefinitionController(
       service as unknown as AgentDefinitionService,
+      {} as AgentPurgeService,
     );
 
     const result = await controller.rollback('agent-1', 'version-1', 'user-1');
@@ -82,6 +84,7 @@ describe('GET /agent-definitions/:id/versions 分页参数', () => {
     };
     const controller = new AgentDefinitionController(
       service as unknown as AgentDefinitionService,
+      {} as AgentPurgeService,
     );
 
     await controller.listVersions('agent-1', { page: 2, pageSize: 50 });

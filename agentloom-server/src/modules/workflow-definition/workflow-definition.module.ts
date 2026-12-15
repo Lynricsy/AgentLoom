@@ -12,6 +12,7 @@ import { WorkflowDefinitionRepository } from './workflow-definition.repository';
 import { WorkflowImportService } from './workflow-import.service';
 import { WorkflowImportSourceResolverService } from './workflow-import-source-resolver.service';
 import { WorkflowPublishService } from './workflow-publish.service';
+import { WorkflowPurgeService } from './workflow-purge.service';
 import { WorkflowVersionRepository } from './workflow-version.repository';
 
 @Module({
@@ -30,6 +31,7 @@ import { WorkflowVersionRepository } from './workflow-version.repository';
     WorkflowImportService,
     WorkflowPublishService,
     WorkflowVersionService,
+    WorkflowPurgeService,
   ],
   exports: [WorkflowVersionService, WorkflowImportSourceResolverService],
 })

@@ -1,6 +1,10 @@
 import { HttpStatus } from '@nestjs/common';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import type { FieldError } from '../../common/types/problem-details.type';
+import {
+  formatPurgeBlockers,
+  type PurgeBlocker,
+} from '../../common/utils/resource-purge.util';
 import { LEGACY_LLM_AGENT_MIGRATION_DETAIL } from './utils/legacy-llm-agent-node.utils';
 
 interface WorkflowPublishAutonomyViolation {
@@ -24,6 +28,30 @@ export class WorkflowArchivedException extends DomainException {
       title: '工作流已归档',
       status: HttpStatus.CONFLICT,
       detail: `工作流 ${workflowId} 已归档，无法执行此操作`,
+    });
+  }
+}
+
+/** 彻底删除只对已归档的工作流开放：先归档、再删除，避免误删正在使用的工作流 */
+export class WorkflowNotArchivedException extends DomainException {
+  constructor(workflowId: string) {
+    super({
+      type: 'https://agentloom.dev/errors/workflow-not-archived',
+      title: '工作流未归档',
+      status: HttpStatus.CONFLICT,
+      detail: `工作流 ${workflowId} 未归档，请先归档再彻底删除`,
+    });
+  }
+}
+
+export class WorkflowPurgeBlockedException extends DomainException {
+  constructor(workflowName: string, blockers: PurgeBlocker[]) {
+    super({
+      type: 'https://agentloom.dev/errors/workflow-purge-blocked',
+      title: '工作流仍在使用中',
+      status: HttpStatus.CONFLICT,
+      detail: `工作流「${workflowName}」仍被使用，无法彻底删除：${formatPurgeBlockers(blockers)}。请先移除引用、下架或结束运行后再试。`,
+      extensions: { blockers },
     });
   }
 }

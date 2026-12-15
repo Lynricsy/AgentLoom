@@ -86,6 +86,14 @@ const NULL_CACHE_TTL = 60;
 const NULL_SENTINEL = '__NULL__';
 const DEFAULT_VIEWPORT: schema.ReactFlowViewport = { x: 0, y: 0, zoom: 1 };
 
+/** 工作流已发布版本的 Redis L2 缓存键 */
+export function buildWorkflowPublishedCacheKey(
+  tenantId: string,
+  workflowId: string,
+): string {
+  return redisKey(tenantId, RedisDomain.CACHE, `wf:published:${workflowId}`);
+}
+
 type WorkflowDbClient = Pick<
   DrizzleDB,
   'execute' | 'insert' | 'select' | 'update'
@@ -1097,7 +1105,7 @@ export class WorkflowVersionService {
   }
 
   private getPublishedCacheKey(tenantId: string, workflowId: string): string {
-    return redisKey(tenantId, RedisDomain.CACHE, `wf:published:${workflowId}`);
+    return buildWorkflowPublishedCacheKey(tenantId, workflowId);
   }
 
   private async invalidatePublishedCache(

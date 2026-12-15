@@ -1,9 +1,37 @@
 import { HttpStatus } from '@nestjs/common';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  formatPurgeBlockers,
+  type PurgeBlocker,
+} from '../../common/utils/resource-purge.util';
 import type {
   InvalidAgentCanvasMcpToolNode,
   UnsupportedAgentCanvasNodeType,
 } from './agent-input-node-migration.util';
+
+/** 彻底删除只对已归档的 Agent 开放：先归档、再删除，避免误删正在使用的 Agent */
+export class AgentNotArchivedException extends DomainException {
+  constructor(agentId: string) {
+    super({
+      type: 'https://agentloom.dev/errors/agent-not-archived',
+      title: 'Agent 未归档',
+      status: HttpStatus.CONFLICT,
+      detail: `Agent ${agentId} 未归档，请先归档再彻底删除`,
+    });
+  }
+}
+
+export class AgentPurgeBlockedException extends DomainException {
+  constructor(agentName: string, blockers: PurgeBlocker[]) {
+    super({
+      type: 'https://agentloom.dev/errors/agent-purge-blocked',
+      title: 'Agent 仍在使用中',
+      status: HttpStatus.CONFLICT,
+      detail: `Agent「${agentName}」仍被使用，无法彻底删除：${formatPurgeBlockers(blockers)}。请先移除引用或结束运行后再试。`,
+      extensions: { blockers },
+    });
+  }
+}
 
 export class AgentNotFoundException extends DomainException {
   constructor(agentId: string) {

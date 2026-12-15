@@ -36,6 +36,7 @@ import {
 import type { ImportValidationResult } from './utils/validate-import.utils';
 import { validateImportFile } from './utils/validate-import.utils';
 import { WorkflowVersionService } from './workflow-version.service';
+import { WorkflowPurgeService } from './workflow-purge.service';
 
 function isImportValidationBodyWithFileContent(
   body: unknown,
@@ -48,6 +49,7 @@ function isImportValidationBodyWithFileContent(
 export class WorkflowDefinitionCreateController {
   constructor(
     private readonly workflowVersionService: WorkflowVersionService,
+    private readonly workflowPurgeService: WorkflowPurgeService,
   ) {}
 
   @Get()
@@ -171,5 +173,23 @@ export class WorkflowDefinitionCreateController {
     @CurrentUser('sub') userId: string,
   ): Promise<void> {
     await this.workflowVersionService.archive(id, userId);
+  }
+
+  @Delete(':id/permanent')
+  @RequirePermission('workflow:manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: '彻底删除已归档的工作流（不可恢复）',
+    description:
+      '连同全部版本、执行记录、触发器、分享链接一并删除。仍被未归档的工作流 / Agent / 可复用块引用、绑定了生成应用、有上架中或审核中的市场条目，或还有进行中的执行 / 运行中的沙箱时返回 409，`blockers` 列出依赖。',
+  })
+  @ApiResponse({ status: 204, description: '工作流已彻底删除' })
+  @ApiResponse({ status: 404, description: '工作流定义不存在' })
+  @ApiResponse({ status: 409, description: '工作流未归档或仍在使用中' })
+  async purge(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') userId: string,
+  ): Promise<void> {
+    await this.workflowPurgeService.purge(id, userId);
   }
 }

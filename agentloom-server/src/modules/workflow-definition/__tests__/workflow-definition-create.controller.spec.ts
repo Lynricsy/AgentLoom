@@ -9,6 +9,7 @@ import { HTTP_CODE_METADATA } from '@nestjs/common/constants';
 import { WORKFLOW_EXPORT_VERSION } from '../dto/workflow-export.dto';
 import { WorkflowDefinitionCreateController } from '../workflow-definition-create.controller';
 import type { WorkflowVersionService } from '../workflow-version.service';
+import type { WorkflowPurgeService } from '../workflow-purge.service';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 const USER_ID = '00000000-0000-0000-0000-000000000002';
@@ -50,6 +51,7 @@ function setup() {
   };
   const controller = new WorkflowDefinitionCreateController(
     service as unknown as WorkflowVersionService,
+    {} as WorkflowPurgeService,
   );
   return { service, controller };
 }

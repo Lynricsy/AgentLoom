@@ -18,6 +18,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AgentDefinitionService } from './agent-definition.service';
+import { AgentPurgeService } from './agent-purge.service';
 import {
   CreateAgentDefinitionSchema,
   type CreateAgentDefinitionDto,
@@ -46,6 +47,7 @@ import {
 export class AgentDefinitionController {
   constructor(
     private readonly agentDefinitionService: AgentDefinitionService,
+    private readonly agentPurgeService: AgentPurgeService,
   ) {}
 
   @Post()
@@ -123,6 +125,25 @@ export class AgentDefinitionController {
     @CurrentUser('sub') userId: string,
   ): Promise<void> {
     await this.agentDefinitionService.archive(id, userId);
+  }
+
+  @Delete(':id/permanent')
+  @RequirePermission('agent:manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: '彻底删除已归档的 Agent（不可恢复）',
+    description:
+      '连同全部版本、对话记录、API Key、分享链接一并删除。仍被未归档的工作流 / Agent / 可复用块引用、绑定了生成应用，或还有运行中的沙箱 / 团队 / API 调用时返回 409，`blockers` 列出依赖。',
+  })
+  @ApiParam({ name: 'id', description: 'Agent 定义 ID' })
+  @ApiResponse({ status: 204, description: 'Agent 已彻底删除' })
+  @ApiResponse({ status: 404, description: 'Agent 不存在' })
+  @ApiResponse({ status: 409, description: 'Agent 未归档或仍在使用中' })
+  async purge(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') userId: string,
+  ): Promise<void> {
+    await this.agentPurgeService.purge(id, userId);
   }
 
   @Put(':id/canvas')

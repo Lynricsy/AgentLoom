@@ -20,6 +20,7 @@ import {
   WebSearchUnavailableException,
 } from './web-search/web-search.exceptions';
 import { WebSearchService } from './web-search/web-search.service';
+import { buildGeneratedImageStorageKey } from './generated-image-storage.util';
 import {
   WEB_SEARCH_RECENCIES,
   type WebSearchOutcome,
@@ -274,7 +275,11 @@ export class BuiltinToolsProvider {
     params: BuiltinToolSetParams,
     image: GeneratedImage,
   ): Promise<Record<string, unknown>> {
-    const storageKey = `tenants/${params.tenantId}/generated-images/${params.sessionId}/${randomUUID()}.${IMAGE_FILE_EXTENSIONS[image.mediaType]}`;
+    const storageKey = buildGeneratedImageStorageKey(
+      params.tenantId,
+      params.sessionId,
+      `${randomUUID()}.${IMAGE_FILE_EXTENSIONS[image.mediaType]}`,
+    );
     await this.storageService.upload(
       storageKey,
       image.data,
