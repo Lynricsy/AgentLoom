@@ -269,7 +269,10 @@ export class SandboxModelConfigService {
       'pi settings',
     );
     const models = this.parseJsonObject(
-      this.piConfigGenerator.generateModelsJson({ modelConfig }),
+      this.piConfigGenerator.generateModelsJson({
+        modelConfig,
+        sessionId: session.id,
+      }),
       'pi models',
     );
     const runtimeApiKeys =

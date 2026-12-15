@@ -4,7 +4,10 @@ import type { AgentThinkingLevel } from '../agent-definition/agent-runtime-confi
 import type { DshReasoningEfforts } from '../llm/thinking-capability.util';
 import type { McpServerConfig } from '../agent/types/agent-session.types';
 import { PRIVATE_CLOUD_NO_AUTH_PLACEHOLDER } from '../llm/private-cloud-auth.constants';
-import { isOpenCodeGateway } from '../llm/opencode-gateway.util';
+import {
+  isOpenCodeGateway,
+  OPENCODE_SESSION_HEADER,
+} from '../llm/opencode-gateway.util';
 import {
   appendTerminalPath,
   stripTerminalPath,
@@ -39,6 +42,8 @@ export interface SkillInput {
 export interface PiConfigInput {
   systemPrompt?: string | null;
   modelConfig?: PiModelConfig | null;
+  /** 沙箱会话 ID：OpenCode 网关要求每个会话携带稳定的会话头 */
+  sessionId?: string;
   skills?: SkillInput[];
   mcpServers?: Record<string, McpServerConfig>;
 }
@@ -187,28 +192,20 @@ export function resolvePiProviderCompat(
   modelConfig: PiModelConfig,
   api: string,
 ): Record<string, unknown> | undefined {
-  // OpenCode 网关拒绝不带会话 ID 的对话请求；pi-ai 在该开关下把 sessionId 写入 x-session-affinity
-  const sessionAffinity = isOpenCodeGateway(
-    modelConfig.provider,
-    modelConfig.apiBaseUrl,
-  )
-    ? { sendSessionAffinityHeaders: true }
-    : undefined;
-
   if (!OPENAI_COMPAT_APIS.has(api)) {
-    return sessionAffinity;
+    return undefined;
   }
 
   return {
     supportsDeveloperRole: false,
     supportsReasoningEffort: false,
     maxTokensField: 'max_tokens',
-    ...sessionAffinity,
   };
 }
 
 function resolvePiProviderHeaders(
   modelConfig: PiModelConfig,
+  sessionId: string | undefined,
 ): Record<string, string> | undefined {
   if (
     modelConfig.provider === 'private_cloud' &&
@@ -219,6 +216,15 @@ function resolvePiProviderHeaders(
       // 覆盖 OpenAI SDK 基于占位 apiKey 自动拼出的 Bearer 头。
       Authorization: '',
     };
+  }
+
+  // OpenCode 网关拒绝不带会话 ID 的对话请求。guest 内 dsh 不允许在路由上设置
+  // sendSessionAffinityHeaders compat，因此以沙箱会话 ID 写成固定请求头
+  if (
+    sessionId &&
+    isOpenCodeGateway(modelConfig.provider, modelConfig.apiBaseUrl)
+  ) {
+    return { [OPENCODE_SESSION_HEADER]: sessionId };
   }
 
   return undefined;
@@ -287,7 +293,7 @@ export class PiConfigGeneratorService {
     const baseUrl = resolvePiModelBaseUrl(modelCfg, api);
     const apiKeyEnv = resolvePiProviderApiKeyEnv(modelCfg);
     const compat = resolvePiProviderCompat(modelCfg, api);
-    const headers = resolvePiProviderHeaders(modelCfg);
+    const headers = resolvePiProviderHeaders(modelCfg, input.sessionId);
     const inlineApiKey = resolvePiProviderInlineApiKey(modelCfg);
 
     const providerEntry: Record<string, unknown> = {

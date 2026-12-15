@@ -97,7 +97,7 @@ export class PiAiAdapter {
     const apiSettings = this.resolveApiSettings(config);
     const runtimeBaseUrl = this.resolveRuntimeBaseUrl(config, apiSettings.api);
 
-    const compat = resolvePiProviderCompat(
+    const providerCompat = resolvePiProviderCompat(
       {
         provider: providerSlug,
         model: config.modelId,
@@ -105,6 +105,10 @@ export class PiAiAdapter {
       },
       apiSettings.api,
     );
+    // OpenCode 网关拒绝不带会话 ID 的对话请求；进程内由 pi-ai 把 Agent sessionId 写入 x-session-affinity
+    const compat = isOpenCodeGateway(providerSlug, runtimeBaseUrl)
+      ? { ...providerCompat, sendSessionAffinityHeaders: true }
+      : providerCompat;
     // 思考字段来自模型真实能力：supported → reasoning + thinkingLevelMap，unsupported →
     // reasoning false，unknown → 沿用 reasoning: true、无 map 的旧行为
     const { piModel: thinkingFields } =

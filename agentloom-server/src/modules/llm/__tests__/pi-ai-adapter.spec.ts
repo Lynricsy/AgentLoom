@@ -702,6 +702,25 @@ describe('PiAiAdapter', () => {
   });
 
   describe('getPiRuntimeModel - 按协议生成 pi runtime 配置', () => {
+    it('OpenCode 网关的进程内 runtime model 开启会话亲和头', async () => {
+      const result = await adapter.getPiRuntimeModel(
+        createConfig({
+          providerOverrides: {
+            slug: 'opencode-go',
+            isBuiltin: false,
+            apiProtocol: 'openai_chat' as const,
+            baseUrl: 'https://opencode.ai/inference/go/openai',
+          },
+        }),
+        'sk-key',
+      );
+
+      expect(result.model.compat).toMatchObject({
+        maxTokensField: 'max_tokens',
+        sendSessionAffinityHeaders: true,
+      });
+    });
+
     it('openai_responses 协议应生成 openai-responses runtime model', async () => {
       const result = await adapter.getPiRuntimeModel(
         createConfig({
