@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DecryptionBoundaryService } from '../../api-key/decryption-boundary.service';
+import { appendTerminalPath } from '../../llm/llm-base-url.util';
 import {
   EMBEDDING_BATCH_SIZE,
   EMBEDDING_MAX_RETRIES,
@@ -218,6 +219,9 @@ export class EmbeddingService {
    * 调用方从模型配置的 `provider.baseUrl ?? provider.defaultBaseUrl` 解析，
    * 这样自建网关 / 代理 / Azure 兼容端点都能正常工作，OpenAI 官方地址只是
    * provider 种子里的默认值之一。
+   *
+   * 与对话推理同一套 `/v1` 幂等规则（`appendTerminalPath`）：`https://x/compatible-mode`
+   * 与 `https://x/compatible-mode/v1` 都解析为 `https://x/compatible-mode/v1/embeddings`。
    */
   private resolveEmbeddingEndpoint(config: EmbeddingRuntimeConfig): string {
     if (!config.endpointUrl) {
@@ -226,14 +230,6 @@ export class EmbeddingService {
       );
     }
 
-    const normalizedBase = config.endpointUrl.replace(/\/+$/, '');
-    const url = new URL(normalizedBase);
-    const normalizedPath = url.pathname.replace(/\/+$/, '');
-
-    if (!normalizedPath || normalizedPath === '/') {
-      return `${normalizedBase}/v1/embeddings`;
-    }
-
-    return `${normalizedBase}/embeddings`;
+    return `${appendTerminalPath(config.endpointUrl, '/v1')}/embeddings`;
   }
 }

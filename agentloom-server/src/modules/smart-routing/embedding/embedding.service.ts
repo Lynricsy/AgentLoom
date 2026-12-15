@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 import { DecryptionBoundaryService } from '../../api-key/decryption-boundary.service';
 import { LlmService } from '../../llm/llm.service';
+import { appendTerminalPath } from '../../llm/llm-base-url.util';
 import { EMBEDDING_MODEL } from '../../knowledge/knowledge.constants';
 import {
   DEFAULT_EMBEDDING_CONFIG,
@@ -113,7 +114,7 @@ export class EmbeddingIntegrationService {
 
     try {
       const response = await fetch(
-        `${baseUrl.replace(/\/+$/, '')}/v1/embeddings`,
+        `${appendTerminalPath(baseUrl, '/v1')}/embeddings`,
         {
           method: 'POST',
           headers: {

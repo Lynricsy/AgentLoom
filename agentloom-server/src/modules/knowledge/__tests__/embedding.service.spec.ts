@@ -118,6 +118,29 @@ describe('EmbeddingService', () => {
       );
     });
 
+    it.each([
+      [
+        'https://dashscope.aliyuncs.com/compatible-mode',
+        'https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings',
+      ],
+      [
+        'https://opencode.ai/inference/go/openai/v1/',
+        'https://opencode.ai/inference/go/openai/v1/embeddings',
+      ],
+    ])(
+      '带路径的 baseUrl %s 与对话推理同样补齐 /v1',
+      async (endpointUrl, expected) => {
+        fetchSpy.mockResolvedValue(createEmbeddingResponse([[0.1]]));
+
+        await service.generateEmbeddings(['text'], {
+          ...createRuntimeConfig(),
+          endpointUrl,
+        });
+
+        expect(fetchSpy).toHaveBeenCalledWith(expected, expect.anything());
+      },
+    );
+
     it('should decrypt API key with correct parameters', async () => {
       fetchSpy.mockResolvedValue(createEmbeddingResponse([[0.1]]));
 
