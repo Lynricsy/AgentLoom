@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AddNodeInput, CanvasEdge, CanvasNode } from '../types'
+import type { WorkflowInputSchema } from '@/features/workflow'
 import { createDefaultAgentNodeData, createDefaultEdgeData } from '../types'
 import { getNodeTypeConfig } from '../types/nodeTypeRegistry'
 import { clonePortDefinitions } from '../types/portSchema'
@@ -161,6 +162,51 @@ describe('canvasStore', () => {
     expect(hydratedNode.data.outputPorts.map((port) => port.id)).toContain('exec-out')
     expect(hydratedNode.data.inputPorts[0]?.id).toBe('exec-in')
     expect(hydratedNode.data.outputPorts[0]?.id).toBe('exec-out')
+  })
+
+  it('applyServerSnapshot 按 inputSchema 生成字段端口时保留触发数据端口，从 payload-out 出发的连线仍可挂载', () => {
+    const inputSchema: WorkflowInputSchema = {
+      version: 1,
+      collectionMode: 'form',
+      fields: [
+        { id: 'applicant', type: 'text', label: '申请人', required: true },
+        { id: 'amount', type: 'text', label: '报销金额', required: true },
+      ],
+    }
+    const triggerNode = createNode({
+      id: 'trigger',
+      type: 'trigger',
+      data: {
+        label: '提交报销',
+        nodeType: 'manual-trigger',
+        category: 'trigger',
+        description: '',
+        config: {},
+        inputPorts: [],
+        outputPorts: clonePortDefinitions(getNodeTypeConfig('manual-trigger').outputPorts),
+      },
+    })
+
+    useCanvasStore.getState().actions.applyServerSnapshot({
+      workflowId: 'workflow-1',
+      nodes: [triggerNode],
+      edges: [],
+      viewport: undefined,
+      version: 1,
+      inputSchema,
+    })
+
+    const hydratedNode = useCanvasStore.getState().nodes[0]
+    if (!hydratedNode) {
+      throw new Error('Expected hydrated node to exist')
+    }
+
+    expect(hydratedNode.data.outputPorts.map((port) => port.id)).toEqual([
+      'exec-out',
+      'applicant',
+      'amount',
+      'payload-out',
+    ])
   })
 
   it('applyServerSnapshot 会修复只有端口 id 的脏快照端口定义', () => {

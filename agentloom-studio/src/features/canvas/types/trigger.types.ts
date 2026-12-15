@@ -47,31 +47,25 @@ function isManualTriggerOutputFieldType(
 
 /**
  * 从 outputFields 构建 manual trigger 输出端口。
- * 始终保留 exec-out，每个 field 生成一个命名输出端口。
+ * 始终保留 exec-out 与整份表单数据 payload-out，每个 field 再生成一个命名输出端口。
+ * payload-out 不能因为有了字段端口就去掉：服务端两种端口都能取值，内置模板与 API 创建的工作流
+ * 都从 payload-out 连线，端口缺失时这些连线在画布上无处挂载、整条不显示。
  */
 export function buildManualTriggerOutputPorts(
   fields: readonly ManualTriggerOutputField[],
 ): PortDefinition[] {
-  const execPort = createPort('exec-out', '', 'output', 'exec', {
-    description: '执行流出口，触发后启动工作流的后续节点',
-  })
-
-  if (fields.length === 0) {
-    return [
-      execPort,
-      createPort('payload-out', '触发数据', 'output', 'json', {
-        description: '手动触发时传入的表单参数数据',
-      }),
-    ]
-  }
-
   return [
-    execPort,
+    createPort('exec-out', '', 'output', 'exec', {
+      description: '执行流出口，触发后启动工作流的后续节点',
+    }),
     ...fields.map((field) =>
       createPort(field.id, field.label, 'output', fieldTypeToPortDataType(field.type), {
         description: `输入参数: ${field.label}`,
       }),
     ),
+    createPort('payload-out', '触发数据', 'output', 'json', {
+      description: '手动触发时传入的全部表单参数（JSON 对象）',
+    }),
   ]
 }
 
