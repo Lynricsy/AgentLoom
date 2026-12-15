@@ -32,12 +32,23 @@ export class QdrantVectorStoreService implements VectorStore {
       return;
     }
 
-    await this.client.createCollection(name, {
-      vectors: {
-        size: vectorSize,
-        distance: 'Cosine',
-      },
-    });
+    try {
+      await this.client.createCollection(name, {
+        vectors: {
+          size: vectorSize,
+          distance: 'Cosine',
+        },
+      });
+    } catch (error) {
+      // 同一知识库的多个文档并发入库时会同时走到这里，落败方收到 409 Conflict
+      if (await this.collectionExists(name)) {
+        this.logger.debug(
+          `Collection "${name}" was created concurrently, skipping creation`,
+        );
+        return;
+      }
+      throw error;
+    }
     this.logger.log(`Created collection "${name}"`);
   }
 

@@ -60,6 +60,26 @@ describe('QdrantVectorStoreService', () => {
       expect(client.createCollection).not.toHaveBeenCalled();
     });
 
+    it('并发创建落败（集合已被另一文档创建）时视为成功', async () => {
+      client.collectionExists
+        .mockResolvedValueOnce({ exists: false })
+        .mockResolvedValueOnce({ exists: true });
+      client.createCollection.mockRejectedValue(new Error('Conflict'));
+
+      await expect(
+        service.createCollection(COLLECTION),
+      ).resolves.toBeUndefined();
+    });
+
+    it('创建失败且集合仍不存在时抛出原错误', async () => {
+      client.collectionExists.mockResolvedValue({ exists: false });
+      client.createCollection.mockRejectedValue(new Error('Bad Request'));
+
+      await expect(service.createCollection(COLLECTION)).rejects.toThrow(
+        'Bad Request',
+      );
+    });
+
     it('should accept a custom vector size', async () => {
       client.collectionExists.mockResolvedValue({ exists: false });
 
