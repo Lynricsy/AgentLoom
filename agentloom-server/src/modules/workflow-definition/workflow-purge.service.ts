@@ -9,8 +9,6 @@ import {
 } from '../../common/utils/resource-purge.util';
 import type { DrizzleDB } from '../../database/database.module';
 import { DRIZZLE } from '../../database/database.module';
-import { StorageService } from '../../infrastructure/storage/storage.service';
-import { generatedImageStorageKeyPattern } from '../builtin-tools/generated-image-storage.util';
 import {
   WorkflowNotArchivedException,
   WorkflowNotFoundException,
@@ -27,7 +25,10 @@ const LIVE_SANDBOX_STATUSES = sql`('creating', 'ready', 'busy', 'stopping')`;
  * 只对已归档工作流开放；仍被未归档的工作流 / Agent / 可复用块引用、绑定了生成应用、
  * 有上架中或审核中的市场条目、或还有进行中的执行 / 运行中的沙箱时拒绝（409，`blockers` 列出依赖）。
  * 删除定义行后由外键级联清掉版本、执行与步骤、触发器、分享、介入策略、优化提案与已下架的市场条目；
- * 执行中内置生图工具写入对象存储的图片在事务提交后删除。
+ * 提交后清掉已发布版本缓存。
+ *
+ * 对象存储中的生成图片不删除：其键前缀是每轮随机的运行会话 ID，没有任何持久化的归属记录；
+ * 步骤结果里出现的图片链接可能来自上游别的执行或对话，按文本反查删除会误删他处仍在用的原图。
  */
 @Injectable()
 export class WorkflowPurgeService {
@@ -35,7 +36,6 @@ export class WorkflowPurgeService {
 
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
-    private readonly storageService: StorageService,
     private readonly redisCacheService: RedisCacheService,
   ) {}
 
@@ -70,39 +70,19 @@ export class WorkflowPurgeService {
       throw new WorkflowPurgeBlockedException(workflow.name, blockers);
     }
 
-    const imageKeys = await db.execute<{ key: string }>(sql`
-      SELECT DISTINCT (regexp_matches(
-        coalesce(s.result::text, '') || ' ' || coalesce(s.checkpoint_data::text, ''),
-        ${generatedImageStorageKeyPattern(workflow.tenant_id)},
-        'g'
-      ))[1] AS key
-      FROM execution_steps s
-      JOIN workflow_executions e ON e.id = s.execution_id
-      WHERE e.workflow_definition_id = ${workflowId}
-    `);
-
     await db.execute(
       sql`DELETE FROM workflow_definitions WHERE id = ${workflowId}`,
     );
 
     const tenantId = workflow.tenant_id;
-    registerAfterCommitHook(async () => {
-      await this.redisCacheService.del(
+    registerAfterCommitHook(() =>
+      this.redisCacheService.del(
         buildWorkflowPublishedCacheKey(tenantId, workflowId),
-      );
-      await this.deleteStoredObjects(
-        workflowId,
-        imageKeys.map((row) => row.key),
-      );
-    });
+      ),
+    );
 
     this.logger.log(
-      JSON.stringify({
-        action: 'workflow_purged',
-        workflowId,
-        userId,
-        generatedImages: imageKeys.length,
-      }),
+      JSON.stringify({ action: 'workflow_purged', workflowId, userId }),
     );
   }
 
@@ -132,22 +112,5 @@ export class WorkflowPurgeService {
       WHERE e.workflow_definition_id = ${workflowId}
         AND s.status IN ${LIVE_SANDBOX_STATUSES}
     `);
-  }
-
-  /** 数据库行已提交删除；对象删除失败只留下孤儿文件，记录后不影响删除结果 */
-  private async deleteStoredObjects(
-    workflowId: string,
-    keys: string[],
-  ): Promise<void> {
-    for (const key of keys) {
-      try {
-        await this.storageService.delete(key);
-      } catch (error) {
-        this.logger.error(
-          `工作流 ${workflowId} 彻底删除后清理生成图片失败：${key}`,
-          error instanceof Error ? error.stack : error,
-        );
-      }
-    }
   }
 }

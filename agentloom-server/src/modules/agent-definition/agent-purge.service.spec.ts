@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { transactionStorage } from '../../common/interceptors/tenant-transaction.interceptor';
 import type { PurgeBlocker } from '../../common/utils/resource-purge.util';
-import type { StorageService } from '../../infrastructure/storage/storage.service';
 import {
   AgentNotArchivedException,
   AgentPurgeBlockedException,
@@ -19,17 +18,12 @@ function agentRow(status: string) {
 
 describe('AgentPurgeService', () => {
   let db: { execute: ReturnType<typeof vi.fn> };
-  let storage: { delete: ReturnType<typeof vi.fn> };
   let service: AgentPurgeService;
   let afterCommitHooks: Array<() => Promise<void>>;
 
   beforeEach(() => {
     db = { execute: vi.fn() };
-    storage = { delete: vi.fn().mockResolvedValue(undefined) };
-    service = new AgentPurgeService(
-      db as never,
-      storage as unknown as StorageService,
-    );
+    service = new AgentPurgeService(db as never);
     afterCommitHooks = [];
   });
 
@@ -77,28 +71,16 @@ describe('AgentPurgeService', () => {
     expect(afterCommitHooks).toHaveLength(0);
   });
 
-  it('无依赖时删除定义，提交后清理生成图片，单个对象删除失败不影响其余', async () => {
-    const keys = [
-      `tenants/${TENANT_ID}/generated-images/s1/a.png`,
-      `tenants/${TENANT_ID}/generated-images/s2/b.webp`,
-    ];
+  it('无依赖时删除 ACP 会话与定义行', async () => {
     db.execute
       .mockResolvedValueOnce(agentRow('archived'))
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce(keys.map((key) => ({ key })))
       .mockResolvedValue([]);
-    storage.delete.mockRejectedValueOnce(new Error('minio down'));
 
     await purgeInTransaction();
 
-    // 读定义、两类依赖、图片键、删 ACP 会话、删定义
-    expect(db.execute).toHaveBeenCalledTimes(6);
-    expect(storage.delete).not.toHaveBeenCalled();
-
-    for (const hook of afterCommitHooks) {
-      await hook();
-    }
-    expect(storage.delete.mock.calls.map(([key]) => key)).toEqual(keys);
+    // 读定义、两类依赖、删 ACP 会话、删定义
+    expect(db.execute).toHaveBeenCalledTimes(5);
   });
 });

@@ -70,7 +70,7 @@ docType: howto
 
 在 Agent 列表卡片的「更多操作」菜单中点击「归档」并确认：Agent 变为「已归档」，不能再发起新对话、编辑或发布，已有数据保留。
 
-已归档的 Agent（状态筛选切到「已归档」）菜单中改为「彻底删除」：输入 Agent 名称后点击「彻底删除」，全部版本、对话与消息、API Key、分享链接、团队成员记录和 ACP 会话一并删除，对话中「图像生成」工具产出的图片也从对象存储删除。此操作不可恢复，需要 owner 或 admin 角色（`DELETE /api/v1/agent-definitions/<Agent id>/permanent`）。
+已归档的 Agent（状态筛选切到「已归档」）菜单中改为「彻底删除」：输入 Agent 名称后点击「彻底删除」，全部版本、对话与消息、API Key、分享链接、团队成员记录和 ACP 会话一并删除。对话中「图像生成」工具产出的图片文件保留在对象存储中（同一图片可能被别的对话或执行引用，平台没有记录它的归属）。此操作不可恢复，需要 owner 或 admin 角色（`DELETE /api/v1/agent-definitions/<Agent id>/permanent`）。
 
 以下情况会被拒绝（409 `agent-purge-blocked`），对话框中列出具体对象，处理后再试：
 
