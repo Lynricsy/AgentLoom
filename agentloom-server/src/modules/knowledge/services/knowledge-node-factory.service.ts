@@ -8,7 +8,10 @@ import {
 } from 'llamaindex';
 
 import type { KnowledgeChunkingStrategy } from '../knowledge-base-config';
-import type { ParsedDocument } from '../interfaces/document-parser.interface';
+import type {
+  ParsedDocument,
+  ParsedSection,
+} from '../interfaces/document-parser.interface';
 
 interface KnowledgeSourceDocument {
   id: string;
@@ -36,6 +39,23 @@ const URI_PATTERN =
   /(https?:\/\/\S+|www\.\S+|ftp:\/\/\S+|(mailto:)?[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|file:\/\/\S+)/gi;
 
 const INTRA_WORD_DOT_PATTERN = /\.(?=[A-Za-z0-9_])/g;
+
+const MARKDOWN_HEADING_LINE = /^#{1,6}\s/;
+
+/** 切块来源：同一页内连续段落拼成的原文片段 */
+interface SourceBlock {
+  text: string;
+  page: number | null;
+  sections: Array<{
+    index: number;
+    paragraph: number;
+    heading: string | null;
+    /** 段落在原文中的绝对偏移 */
+    absoluteOffset: number;
+    /** 段落在 block 文本中的偏移 */
+    blockOffset: number;
+  }>;
+}
 
 function splitPreservingSource(
   text: string,
@@ -80,38 +100,111 @@ class SourcePreservingSentenceWindowNodeParser extends SentenceWindowNodeParser 
 
 @Injectable()
 export class KnowledgeNodeFactoryService {
+  /**
+   * 解析器按段落产出 section；切块策略必须作用在整页文本上，否则 chunkSize / overlap /
+   * 句子窗口都跨不过段落，Markdown 标题行会单独成块（只有标题、没有正文，却最容易被检索命中）。
+   * 因此先把同一页的连续段落合并为一个 block 再交给策略切分，切块后按偏移回查所属段落，
+   * 保留 paragraph / heading 定位；只含标题行的块丢弃。
+   */
   createNodes(
     sourceDocument: KnowledgeSourceDocument,
     parsedDocument: ParsedDocument,
     strategy: KnowledgeChunkingStrategy,
   ): TextNode[] {
-    const sourceSections = parsedDocument.sections
-      .map((section, index) => {
-        const metadata = this.compactMetadata({
+    const blocks = this.groupSectionsIntoBlocks(parsedDocument);
+    const blockById = new Map<string, SourceBlock>();
+    const documents = blocks.map((block, index) => {
+      const id = `${sourceDocument.id}:block:${index}`;
+      blockById.set(id, block);
+      return new Document({
+        id_: id,
+        text: block.text,
+        metadata: this.compactMetadata({
           documentId: sourceDocument.id,
           knowledgeBaseId: sourceDocument.knowledgeBaseId,
           fileName: sourceDocument.fileName,
           mimeType: sourceDocument.mimeType,
-          sourceSectionIndex: index,
-          page: section.location.page ?? undefined,
-          paragraph: section.location.paragraph,
-          heading: section.location.heading ?? undefined,
-          sourceCharOffset: section.location.charOffset,
-          sourceCharLength: section.text.length,
-        });
-
-        return new Document({
-          id_: `${sourceDocument.id}:section:${index}`,
-          text: section.text,
-          metadata,
-        });
-      })
-      .filter((section) => section.text.trim().length > 0);
+          page: block.page ?? undefined,
+        }),
+      });
+    });
 
     const parser = this.createParser(strategy);
-    const nodes = parser.getNodesFromDocuments(sourceSections);
+    const nodes = parser.getNodesFromDocuments(documents);
 
-    return nodes.map((node) => this.decorateNode(node));
+    return nodes
+      .filter((node) => !this.isHeadingOnly(node))
+      .map((node) => {
+        const block = node.sourceNode
+          ? blockById.get(node.sourceNode.nodeId)
+          : undefined;
+        return this.decorateNode(node, block ?? blocks[0]);
+      });
+  }
+
+  private groupSectionsIntoBlocks(
+    parsedDocument: ParsedDocument,
+  ): SourceBlock[] {
+    const fullText =
+      typeof parsedDocument.fullText === 'string'
+        ? parsedDocument.fullText
+        : undefined;
+    const blocks: SourceBlock[] = [];
+    let current: SourceBlock | undefined;
+    let currentEnd = 0;
+
+    parsedDocument.sections.forEach((section: ParsedSection, index) => {
+      if (section.text.trim().length === 0) {
+        return;
+      }
+      const page = section.location.page ?? null;
+      const absoluteOffset = section.location.charOffset;
+      if (!current || current.page !== page) {
+        current = { text: '', page, sections: [] };
+        blocks.push(current);
+      } else {
+        // 段落与原文偏移一致时用原文间隔拼接（偏移可精确回指）；否则以空行拼接
+        const exact =
+          fullText !== undefined &&
+          absoluteOffset >= currentEnd &&
+          fullText.slice(
+            absoluteOffset,
+            absoluteOffset + section.text.length,
+          ) === section.text;
+        current.text += exact
+          ? fullText.slice(currentEnd, absoluteOffset)
+          : '\n\n';
+      }
+
+      current.sections.push({
+        index,
+        paragraph: section.location.paragraph,
+        heading: section.location.heading ?? null,
+        absoluteOffset,
+        blockOffset: current.text.length,
+      });
+      current.text += section.text;
+      currentEnd = absoluteOffset + section.text.length;
+    });
+
+    return blocks;
+  }
+
+  /** 只有标题行：`# 标题` 原样，或 MarkdownNodeParser 去掉 `#` 后放进 `Header_N` 元数据的标题文本 */
+  private isHeadingOnly(node: TextNode): boolean {
+    const headings = Object.entries(node.metadata)
+      .filter(([key]) => /^Header_\d+$/.test(key))
+      .map(([, value]) => String(value).trim());
+    const lines = node.text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    return (
+      lines.length > 0 &&
+      lines.every(
+        (line) => MARKDOWN_HEADING_LINE.test(line) || headings.includes(line),
+      )
+    );
   }
 
   private createParser(strategy: KnowledgeChunkingStrategy) {
@@ -130,49 +223,30 @@ export class KnowledgeNodeFactoryService {
     }
   }
 
-  private decorateNode(node: TextNode): TextNode {
+  private decorateNode(node: TextNode, block: SourceBlock): TextNode {
+    const blockOffset = node.startCharIdx ?? 0;
+    // 块起点所在的段落：最后一个 blockOffset 不超过切块起点的段落
+    const section =
+      block.sections.findLast((s) => s.blockOffset <= blockOffset) ??
+      block.sections[0];
     const metadata = this.compactMetadata({
       ...node.metadata,
-      absoluteCharOffset: this.resolveAbsoluteCharOffset(node),
-      absoluteCharLength: this.resolveAbsoluteCharLength(node),
+      sourceSectionIndex: section.index,
+      paragraph: section.paragraph,
+      heading: section.heading ?? undefined,
+      absoluteCharOffset:
+        section.absoluteOffset + (blockOffset - section.blockOffset),
+      absoluteCharLength:
+        typeof node.startCharIdx === 'number' &&
+        typeof node.endCharIdx === 'number'
+          ? node.endCharIdx - node.startCharIdx
+          : undefined,
     });
 
     return new TextNode({
       ...node.toJSON(),
       metadata,
     });
-  }
-
-  private resolveAbsoluteCharOffset(node: TextNode): number | undefined {
-    const sourceCharOffset = this.readNumericMetadata(node, 'sourceCharOffset');
-    if (sourceCharOffset === undefined) {
-      return undefined;
-    }
-
-    return sourceCharOffset + (node.startCharIdx ?? 0);
-  }
-
-  private resolveAbsoluteCharLength(node: TextNode): number | undefined {
-    if (
-      typeof node.startCharIdx === 'number' &&
-      typeof node.endCharIdx === 'number'
-    ) {
-      return node.endCharIdx - node.startCharIdx;
-    }
-
-    const sourceCharLength = this.readNumericMetadata(node, 'sourceCharLength');
-    if (sourceCharLength === undefined) {
-      return undefined;
-    }
-
-    return sourceCharLength;
-  }
-
-  private readNumericMetadata(node: TextNode, key: string): number | undefined {
-    const value = node.metadata[key];
-    return typeof value === 'number' && Number.isFinite(value)
-      ? value
-      : undefined;
   }
 
   private compactMetadata(

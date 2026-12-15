@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { KnowledgeChunkingStrategy } from '../knowledge-base-config';
 import type { ParsedDocument } from '../interfaces/document-parser.interface';
 import { KnowledgeNodeFactoryService } from '../services/knowledge-node-factory.service';
+import { MarkdownParser } from '../parsers/markdown.parser';
 
 const SOURCE_DOCUMENT = {
   id: 'doc-1',
@@ -31,7 +32,7 @@ function parsedDocument(text: string): ParsedDocument {
 }
 
 const STRATEGIES: KnowledgeChunkingStrategy[] = [
-  { type: 'sentence', chunkSize: 96, chunkOverlap: 0 },
+  { type: 'sentence', chunkSize: 48, chunkOverlap: 0 },
   { type: 'sentence_window', windowSize: 1 },
 ] as KnowledgeChunkingStrategy[];
 
@@ -122,4 +123,112 @@ describe('KnowledgeNodeFactoryService', () => {
       }
     },
   );
+
+  describe('按段落解析的文档', () => {
+    const MARKDOWN = [
+      '# 退款与售后政策',
+      '',
+      '## 退款规则',
+      '',
+      '1. 首次购买 7 天内可全额退款。',
+      '2. 年付超过 7 天按剩余整月数的 80% 退还。',
+      '',
+      '## 发票',
+      '',
+      '支持增值税普通发票与专用发票。',
+      '',
+    ].join('\n');
+
+    async function parse() {
+      return new MarkdownParser().parse(Buffer.from(MARKDOWN), 'refund.md');
+    }
+
+    it.each([
+      { type: 'markdown' },
+      { type: 'sentence', chunkSize: 512, chunkOverlap: 0 },
+      { type: 'sentence_window', windowSize: 2 },
+    ] as KnowledgeChunkingStrategy[])(
+      '$type 不产出只有标题的切块，偏移与段落定位回指原文',
+      async (strategy) => {
+        const parsed = await parse();
+        const nodes = factory.createNodes(SOURCE_DOCUMENT, parsed, strategy);
+
+        expect(nodes.length).toBeGreaterThan(0);
+        for (const node of nodes) {
+          expect(node.text.trim()).not.toBe('退款与售后政策');
+          expect(
+            node.text.split('\n').every((line) => /^#{1,6}\s/.test(line)),
+          ).toBe(false);
+          const offset = node.metadata.absoluteCharOffset as number;
+          expect(MARKDOWN.slice(offset, offset + node.text.length)).toBe(
+            node.text,
+          );
+        }
+        if (strategy.type !== 'sentence') {
+          // sentence 策略整篇一块，heading 取块起点所在段落；其余策略按块定位到所属标题
+          const refundNode = nodes.find((node) => node.text.includes('80%'));
+          expect(refundNode?.metadata.heading).toBe('退款规则');
+        }
+      },
+    );
+
+    it('sentence 策略的切块跨段落累积到 chunkSize，而不是一段一块', async () => {
+      const parsed = await parse();
+      const nodes = factory.createNodes(SOURCE_DOCUMENT, parsed, {
+        type: 'sentence',
+        chunkSize: 512,
+        chunkOverlap: 0,
+      } as KnowledgeChunkingStrategy);
+
+      expect(nodes).toHaveLength(1);
+      expect(nodes[0].text).toContain('## 退款规则');
+      expect(nodes[0].text).toContain('支持增值税普通发票');
+    });
+
+    it('markdown 策略按标题切分且标题与正文同块', async () => {
+      const parsed = await parse();
+      const nodes = factory.createNodes(SOURCE_DOCUMENT, parsed, {
+        type: 'markdown',
+      } as KnowledgeChunkingStrategy);
+
+      expect(nodes.map((node) => node.metadata.heading)).toEqual([
+        '退款规则',
+        '发票',
+      ]);
+      const invoice = nodes[1];
+      expect(invoice.text).toContain('支持增值税普通发票与专用发票。');
+      expect(invoice.metadata.paragraph).toBe(
+        parsed.sections.findIndex((s) => s.text === '## 发票'),
+      );
+    });
+
+    it('PDF 不同页的段落不合并', () => {
+      const parsed = {
+        fullText: '第一页内容。\n\n第二页内容。',
+        sections: [
+          {
+            text: '第一页内容。',
+            location: { page: 1, paragraph: 0, heading: null, charOffset: 0 },
+          },
+          {
+            text: '第二页内容。',
+            location: { page: 2, paragraph: 0, heading: null, charOffset: 8 },
+          },
+        ],
+        metadata: { totalPages: 2, totalCharacters: 14 },
+      } as ParsedDocument;
+
+      const nodes = factory.createNodes(SOURCE_DOCUMENT, parsed, {
+        type: 'sentence',
+        chunkSize: 512,
+        chunkOverlap: 0,
+      } as KnowledgeChunkingStrategy);
+
+      expect(nodes.map((node) => [node.text, node.metadata.page])).toEqual([
+        ['第一页内容。', 1],
+        ['第二页内容。', 2],
+      ]);
+      expect(nodes[1].metadata.absoluteCharOffset).toBe(8);
+    });
+  });
 });
