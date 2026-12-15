@@ -148,9 +148,10 @@ export class RagService {
       this.embeddingService,
       embeddingConfig,
     );
+    const collectionName = this.getCollectionName(document.knowledgeBaseId);
     const vectorStore = new QdrantVectorStore({
       client: this.qdrantClient,
-      collectionName: this.getCollectionName(document.knowledgeBaseId),
+      collectionName,
       embedModel,
     });
 
@@ -161,6 +162,14 @@ export class RagService {
     });
 
     try {
+      // llamaindex 的 add 自己「先查后建」集合，同一知识库多文档并发入库时落败方 409 Conflict；
+      // 先经可容忍并发创建的 createCollection 建好，add 内部的检查即命中已存在
+      if (embeddings.length > 0) {
+        await this.vectorStoreService.createCollection(
+          collectionName,
+          embeddings[0].length,
+        );
+      }
       await vectorStore.add(nodes);
     } catch (error) {
       this.logger.error(

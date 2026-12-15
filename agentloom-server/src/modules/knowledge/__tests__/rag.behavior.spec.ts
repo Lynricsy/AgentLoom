@@ -152,6 +152,7 @@ describe('RagService behavior contracts', () => {
   };
   let vectors: {
     collectionExists: Mock;
+    createCollection: Mock;
     deleteByFilter: Mock;
     deleteCollection: Mock;
     search: Mock;
@@ -182,6 +183,7 @@ describe('RagService behavior contracts', () => {
     };
     vectors = {
       collectionExists: vi.fn(),
+      createCollection: vi.fn(),
       deleteByFilter: vi.fn(),
       deleteCollection: vi.fn(),
       search: vi.fn(),
@@ -648,6 +650,11 @@ describe('RagService behavior contracts', () => {
       'qdrant unavailable',
     );
     expect(node.embedding).toEqual([0.4, 0.6]);
+    // 集合由可容忍并发创建的 vectorStoreService 先建好，维度取自 embedding
+    expect(vectors.createCollection).toHaveBeenCalledWith(
+      `knowledge_${KB_ID}`,
+      2,
+    );
     expect(rollback).toHaveBeenCalledWith('doc', TENANT_ID);
   });
 
