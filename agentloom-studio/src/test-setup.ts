@@ -1,7 +1,13 @@
 import '@testing-library/jest-dom/vitest'
 
+import { MotionGlobalConfig } from 'motion/react'
 import { createElement, type ReactNode } from 'react'
 import { beforeEach, vi } from 'vitest'
+
+// jsdom 不渲染动画；motion 的退场仍按 rAF/真实时间推进，切到假计时器的用例会随
+// 帧循环是否空闲而时过时不过（如 AnimatePresence mode="wait" 迟迟不挂载新视图）。
+// 测试里让动画立即完成。
+MotionGlobalConfig.skipAnimations = true
 
 beforeEach(() => {
   vi.useRealTimers()
