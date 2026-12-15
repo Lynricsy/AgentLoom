@@ -12,10 +12,6 @@ runtime 插件是挂进 sandbox 运行态 Agent 核心 DeepSeek Harness（dsh）
 - 已按 [Plugin CLI](/api/plugins/cli) 构建 `agentloom-plugin` 命令，并按 [开发教程](/api/plugins/tutorial#_2-生成签名密钥) 生成签名密钥、把公钥注册到组织。
 - 熟悉 dsh 的插件写法：导出 `name`、`inject`、`apply(ctx, config)`，服务（如 `ctx.tools`）经 `inject` 声明。平台锁定的 dsh 版本是 manifest 中 `runtime.dshVersion` 必须填写的值，当前为 `0.2.0-rc.2`（服务端常量 `RUNTIME_PLUGIN_SUPPORTED_DSH_VERSION`）。
 
-::: warning 未在本轮验证
-第 4 步「上传并启用」与第 5 步在对话中使用没有实跑；第 1–3 步的输出来自一次实跑。
-:::
-
 ## 1. 创建项目
 
 ```bash
