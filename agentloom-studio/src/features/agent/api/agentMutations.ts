@@ -4,6 +4,7 @@ import {
   createAgent,
   createAgentVersion,
   deleteAgent,
+  permanentlyDeleteAgent,
   publishAgent,
   saveAgentCanvas,
   updateAgent,
@@ -77,6 +78,21 @@ export function useDeleteAgent() {
     mutationFn: (agentId: string) => deleteAgent(agentId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: agentKeys.lists() });
+    },
+    gcTime: 0,
+  });
+}
+
+export function usePermanentlyDeleteAgent() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationKey: ["agent", "permanentDelete"],
+    mutationFn: (agentId: string) => permanentlyDeleteAgent(agentId),
+    onSuccess: async (_data, agentId) => {
+      queryClient.removeQueries({ queryKey: agentKeys.detail(agentId) });
+      queryClient.removeQueries({ queryKey: agentVersionKeys.all(agentId) });
+      await queryClient.invalidateQueries({ queryKey: agentKeys.lists() });
     },
     gcTime: 0,
   });

@@ -14,6 +14,7 @@ import {
   MoreHorizontal,
   Plus,
   Search,
+  Trash2,
   Workflow,
   X,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import { EntityIcon } from "@/shared/components/entity-icon";
 import { EmptyState } from "@/shared/components/empty-state/EmptyState";
 import { PageContainer } from "@/shared/components/page-container";
 import { PageHeader } from "@/shared/components/page-header/PageHeader";
+import { PermanentDeleteDialog } from "@/shared/components/permanent-delete-dialog";
 import { convertResourceSourceToManual } from "@/shared/api/resourceSourceApi";
 import {
   getResourceSourceLabel,
@@ -54,6 +56,7 @@ import { Skeleton } from "@/shared/ui/skeleton";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { useToast } from "@/shared/ui/toast";
 import { formatRelativeTime } from "@/features/canvas";
+import { usePermanentlyDeleteWorkflow } from "../api/versionMutations";
 import { useExportWorkflow } from "../api/workflowMutations";
 import { useWorkflowList } from "../api/workflowQueries";
 import { downloadWorkflowExport } from "../lib/workflowExportImport";
@@ -79,6 +82,13 @@ const STATUS_OPTIONS = [
 /** 工作流列表统一使用编排类别色，与画布 routing 节点同源 */
 const WORKFLOW_TONE = "var(--color-node-routing)";
 
+const WORKFLOW_PURGE_CONSEQUENCES = [
+  "全部版本",
+  "执行记录",
+  "触发器",
+  "分享链接",
+] as const;
+
 /** 已发布工作流展示发布版本号；未发布只有草稿快照 */
 function getWorkflowReleaseLabel(workflow: WorkflowDefinitionSummary): string {
   if (workflow.status !== "published") {
@@ -93,6 +103,7 @@ interface WorkflowRowActionsProps {
   onEdit: (workflow: WorkflowDefinitionSummary) => void;
   onExport: (workflow: WorkflowDefinitionSummary) => void;
   onArchive: (workflow: WorkflowDefinitionSummary) => void;
+  onPermanentDelete: (workflow: WorkflowDefinitionSummary) => void;
   onConvertSource: (workflow: WorkflowDefinitionSummary) => void;
 }
 
@@ -102,6 +113,7 @@ const WorkflowRowActions = memo(function WorkflowRowActions({
   onEdit,
   onExport,
   onArchive,
+  onPermanentDelete,
   onConvertSource,
 }: WorkflowRowActionsProps) {
   const sourceKind = workflow.resourceSourceKind;
@@ -156,16 +168,29 @@ const WorkflowRowActions = memo(function WorkflowRowActions({
               <DropdownMenuSeparator />
             </>
           ) : null}
-          <DropdownMenuItem
-            destructive
-            onClick={(event) => {
-              event.stopPropagation();
-              onArchive(workflow);
-            }}
-          >
-            <Archive className="h-4 w-4" />
-            归档
-          </DropdownMenuItem>
+          {workflow.status === "archived" ? (
+            <DropdownMenuItem
+              destructive
+              onClick={(event) => {
+                event.stopPropagation();
+                onPermanentDelete(workflow);
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+              彻底删除
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem
+              destructive
+              onClick={(event) => {
+                event.stopPropagation();
+                onArchive(workflow);
+              }}
+            >
+              <Archive className="h-4 w-4" />
+              归档
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -181,6 +206,7 @@ interface WorkflowCardProps {
   onEdit: (workflow: WorkflowDefinitionSummary) => void;
   onExport: (workflow: WorkflowDefinitionSummary) => void;
   onArchive: (workflow: WorkflowDefinitionSummary) => void;
+  onPermanentDelete: (workflow: WorkflowDefinitionSummary) => void;
   onConvertSource: (workflow: WorkflowDefinitionSummary) => void;
 }
 
@@ -193,6 +219,7 @@ const WorkflowCard = memo(function WorkflowCard({
   onEdit,
   onExport,
   onArchive,
+  onPermanentDelete,
   onConvertSource,
 }: WorkflowCardProps) {
   return (
@@ -270,6 +297,7 @@ const WorkflowCard = memo(function WorkflowCard({
             onEdit={onEdit}
             onExport={onExport}
             onArchive={onArchive}
+            onPermanentDelete={onPermanentDelete}
             onConvertSource={onConvertSource}
           />
         </span>
@@ -289,6 +317,7 @@ const WorkflowListItem = memo(function WorkflowListItem({
   onEdit,
   onExport,
   onArchive,
+  onPermanentDelete,
   onConvertSource,
 }: WorkflowListItemProps) {
   return (
@@ -362,6 +391,7 @@ const WorkflowListItem = memo(function WorkflowListItem({
           onEdit={onEdit}
           onExport={onExport}
           onArchive={onArchive}
+          onPermanentDelete={onPermanentDelete}
           onConvertSource={onConvertSource}
         />
       </div>
@@ -431,6 +461,14 @@ export function WorkflowListPage({
   /** 归档弹窗退场期间 archiveTarget 已置空，用最近一次目标继续渲染 */
   const lastArchiveTargetRef = useRef<WorkflowDefinitionSummary | null>(null);
   if (archiveTarget) lastArchiveTargetRef.current = archiveTarget;
+  const [purgeTarget, setPurgeTarget] =
+    useState<WorkflowDefinitionSummary | null>(null);
+  /** 彻底删除弹窗退场期间 purgeTarget 已置空，用最近一次目标继续渲染 */
+  const lastPurgeTargetRef = useRef<WorkflowDefinitionSummary | null>(null);
+  if (purgeTarget) lastPurgeTargetRef.current = purgeTarget;
+  const permanentlyDeleteWorkflow = usePermanentlyDeleteWorkflow(
+    lastPurgeTargetRef.current?.id ?? "",
+  );
 
   const exportWorkflow = useExportWorkflow();
   useEffect(() => {
@@ -521,6 +559,25 @@ export function WorkflowListPage({
   const handleArchive = useCallback((workflow: WorkflowDefinitionSummary) => {
     setArchiveTarget(workflow);
   }, []);
+
+  const handlePermanentDelete = useCallback(
+    (workflow: WorkflowDefinitionSummary) => {
+      setPurgeTarget(workflow);
+    },
+    [],
+  );
+
+  /** 失败时抛给弹窗，由弹窗在内展示阻塞原因 */
+  const handleConfirmPermanentDelete = useCallback(async () => {
+    if (!purgeTarget) return;
+    await permanentlyDeleteWorkflow.mutateAsync();
+    notify({
+      title: "彻底删除成功",
+      description: `工作流「${purgeTarget.name}」已彻底删除`,
+      variant: "success",
+    });
+    setPurgeTarget(null);
+  }, [purgeTarget, permanentlyDeleteWorkflow, notify]);
 
   const handleConvertSource = useCallback(
     async (workflow: WorkflowDefinitionSummary) => {
@@ -717,6 +774,7 @@ export function WorkflowListPage({
                 onEdit={handleEdit}
                 onExport={handleExport}
                 onArchive={handleArchive}
+                onPermanentDelete={handlePermanentDelete}
                 onConvertSource={handleConvertSource}
               />
             </motion.div>
@@ -735,6 +793,7 @@ export function WorkflowListPage({
                 onEdit={handleEdit}
                 onExport={handleExport}
                 onArchive={handleArchive}
+                onPermanentDelete={handlePermanentDelete}
                 onConvertSource={handleConvertSource}
               />
             </motion.div>
@@ -781,6 +840,17 @@ export function WorkflowListPage({
         onOpenChange={(open) => {
           if (!open) setArchiveTarget(null);
         }}
+      />
+
+      <PermanentDeleteDialog
+        open={purgeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setPurgeTarget(null);
+        }}
+        name={lastPurgeTargetRef.current?.name ?? ""}
+        consequences={WORKFLOW_PURGE_CONSEQUENCES}
+        isPending={permanentlyDeleteWorkflow.isPending}
+        onConfirm={handleConfirmPermanentDelete}
       />
     </PageContainer>
   );

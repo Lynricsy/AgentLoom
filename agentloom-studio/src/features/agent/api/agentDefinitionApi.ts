@@ -130,8 +130,14 @@ export async function compileAgentConfig(agentId: string): Promise<void> {
 }
 
 
+/** 归档 Agent：server 的 `DELETE agent-definitions/:id` 是软删除（置为 archived） */
 export async function deleteAgent(agentId: string) {
   await apiClient.delete(`agent-definitions/${agentId}`);
+}
+
+/** 彻底删除已归档的 Agent 及其全部关联数据，不可恢复 */
+export async function permanentlyDeleteAgent(agentId: string) {
+  await apiClient.delete(`agent-definitions/${agentId}/permanent`);
 }
 
 export async function listAgentVersions(

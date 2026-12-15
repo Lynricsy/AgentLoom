@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { motion } from "motion/react";
 import {
+  Archive,
   Bot,
   ChevronLeft,
   ChevronRight,
@@ -24,6 +25,7 @@ import { EntityIcon } from "@/shared/components/entity-icon";
 import { EmptyState } from "@/shared/components/empty-state/EmptyState";
 import { PageContainer } from "@/shared/components/page-container";
 import { PageHeader } from "@/shared/components/page-header/PageHeader";
+import { PermanentDeleteDialog } from "@/shared/components/permanent-delete-dialog";
 import { formatNumber } from "@/shared/lib/format";
 import { staggerList } from "@/shared/lib/motion";
 import { cn } from "@/shared/lib/utils";
@@ -65,7 +67,10 @@ import {
 import { useToast } from "@/shared/ui/toast";
 import { formatRelativeTime } from "@/features/canvas";
 import { useAgentList } from "../api/agentQueries";
-import { useDeleteAgent } from "../api/agentMutations";
+import {
+  useDeleteAgent,
+  usePermanentlyDeleteAgent,
+} from "../api/agentMutations";
 import { useAgentStore } from "../stores/agentStore";
 import { CreateOrchestrationDialog } from "./CreateOrchestrationDialog";
 import { AGENT_STATUS_META } from "../lib/status";
@@ -87,6 +92,13 @@ const STATUS_OPTIONS = [
 /** Agent 列表统一使用 agent 类别色，与画布 agent 节点同源 */
 const AGENT_TONE = "var(--color-node-agent)";
 
+const AGENT_PURGE_CONSEQUENCES = [
+  "全部版本",
+  "对话记录",
+  "API Key",
+  "分享链接",
+] as const;
+
 /** 已发布 Agent 展示发布版本号；未发布只有草稿快照 */
 function getAgentReleaseLabel(agent: AgentDefinitionSummary): string {
   if (agent.status !== "published") {
@@ -99,7 +111,8 @@ function getAgentReleaseLabel(agent: AgentDefinitionSummary): string {
 interface AgentRowActionsProps {
   agent: AgentDefinitionSummary;
   onEdit: (agent: AgentDefinitionSummary) => void;
-  onDelete: (agent: AgentDefinitionSummary) => void;
+  onArchive: (agent: AgentDefinitionSummary) => void;
+  onPermanentDelete: (agent: AgentDefinitionSummary) => void;
   onConvertSource: (agent: AgentDefinitionSummary) => void;
 }
 
@@ -107,7 +120,8 @@ interface AgentRowActionsProps {
 const AgentRowActions = memo(function AgentRowActions({
   agent,
   onEdit,
-  onDelete,
+  onArchive,
+  onPermanentDelete,
   onConvertSource,
 }: AgentRowActionsProps) {
   const sourceKind = agent.resourceSourceKind ?? "manual";
@@ -151,16 +165,29 @@ const AgentRowActions = memo(function AgentRowActions({
               <DropdownMenuSeparator />
             </>
           ) : null}
-          <DropdownMenuItem
-            destructive
-            onClick={(event) => {
-              event.stopPropagation();
-              onDelete(agent);
-            }}
-          >
-            <Trash2 className="h-4 w-4" />
-            删除
-          </DropdownMenuItem>
+          {agent.status === "archived" ? (
+            <DropdownMenuItem
+              destructive
+              onClick={(event) => {
+                event.stopPropagation();
+                onPermanentDelete(agent);
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+              彻底删除
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem
+              destructive
+              onClick={(event) => {
+                event.stopPropagation();
+                onArchive(agent);
+              }}
+            >
+              <Archive className="h-4 w-4" />
+              归档
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -174,7 +201,8 @@ interface AgentCardProps {
   onSelect: (id: string) => void;
   onClick: (agent: AgentDefinitionSummary) => void;
   onEdit: (agent: AgentDefinitionSummary) => void;
-  onDelete: (agent: AgentDefinitionSummary) => void;
+  onArchive: (agent: AgentDefinitionSummary) => void;
+  onPermanentDelete: (agent: AgentDefinitionSummary) => void;
   onConvertSource: (agent: AgentDefinitionSummary) => void;
 }
 
@@ -185,7 +213,8 @@ const AgentCard = memo(function AgentCard({
   onSelect,
   onClick,
   onEdit,
-  onDelete,
+  onArchive,
+  onPermanentDelete,
   onConvertSource,
 }: AgentCardProps) {
   return (
@@ -261,7 +290,8 @@ const AgentCard = memo(function AgentCard({
           <AgentRowActions
             agent={agent}
             onEdit={onEdit}
-            onDelete={onDelete}
+            onArchive={onArchive}
+            onPermanentDelete={onPermanentDelete}
             onConvertSource={onConvertSource}
           />
         </span>
@@ -279,7 +309,8 @@ const AgentListItem = memo(function AgentListItem({
   onSelect,
   onClick,
   onEdit,
-  onDelete,
+  onArchive,
+  onPermanentDelete,
   onConvertSource,
 }: AgentListItemProps) {
   return (
@@ -351,7 +382,8 @@ const AgentListItem = memo(function AgentListItem({
         <AgentRowActions
           agent={agent}
           onEdit={onEdit}
-          onDelete={onDelete}
+          onArchive={onArchive}
+          onPermanentDelete={onPermanentDelete}
           onConvertSource={onConvertSource}
         />
       </div>
@@ -417,18 +449,24 @@ export function AgentListPage({
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [searchInput, setSearchInput] = useState(filters.search);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<AgentDefinitionSummary | null>(
+  const [archiveTarget, setArchiveTarget] = useState<AgentDefinitionSummary | null>(
     null,
   );
-  /** 关闭时 deleteTarget 先置空，退场动画期间仍展示最后一次目标的名称 */
-  const lastDeleteTargetRef = useRef<AgentDefinitionSummary | null>(null);
-  if (deleteTarget) lastDeleteTargetRef.current = deleteTarget;
+  /** 关闭时 archiveTarget 先置空，退场动画期间仍展示最后一次目标的名称 */
+  const lastArchiveTargetRef = useRef<AgentDefinitionSummary | null>(null);
+  if (archiveTarget) lastArchiveTargetRef.current = archiveTarget;
+  const [purgeTarget, setPurgeTarget] =
+    useState<AgentDefinitionSummary | null>(null);
+  /** 彻底删除弹窗退场期间 purgeTarget 已置空，用最近一次目标继续渲染 */
+  const lastPurgeTargetRef = useRef<AgentDefinitionSummary | null>(null);
+  if (purgeTarget) lastPurgeTargetRef.current = purgeTarget;
 
   useEffect(() => {
     setSearchInput(filters.search);
   }, [filters.search]);
 
-  const deleteAgent = useDeleteAgent();
+  const archiveAgent = useDeleteAgent();
+  const permanentlyDeleteAgent = usePermanentlyDeleteAgent();
 
   const { data, isLoading, isError, refetch } = useAgentList({
     page: filters.page,
@@ -491,9 +529,16 @@ export function AgentListPage({
     [navigate],
   );
 
-  const handleDelete = useCallback((agent: AgentDefinitionSummary) => {
-    setDeleteTarget(agent);
+  const handleArchive = useCallback((agent: AgentDefinitionSummary) => {
+    setArchiveTarget(agent);
   }, []);
+
+  const handlePermanentDelete = useCallback(
+    (agent: AgentDefinitionSummary) => {
+      setPurgeTarget(agent);
+    },
+    [],
+  );
 
   const handleConvertSource = useCallback(
     async (agent: AgentDefinitionSummary) => {
@@ -512,20 +557,31 @@ export function AgentListPage({
     [notify, refetch],
   );
 
-  const handleConfirmDelete = useCallback(async () => {
-    if (!deleteTarget) return;
+  const handleConfirmArchive = useCallback(async () => {
+    if (!archiveTarget) return;
     try {
-      await deleteAgent.mutateAsync(deleteTarget.id);
-      notify({ description: "Agent 已删除", variant: "success" });
-      setDeleteTarget(null);
+      await archiveAgent.mutateAsync(archiveTarget.id);
+      notify({ description: "Agent 已归档", variant: "success" });
+      setArchiveTarget(null);
     } catch {
       notify({
-        title: "删除失败",
+        title: "归档失败",
         description: "请稍后重试",
         variant: "error",
       });
     }
-  }, [deleteTarget, deleteAgent, notify]);
+  }, [archiveTarget, archiveAgent, notify]);
+
+  /** 失败时抛给弹窗，由弹窗在内展示阻塞原因 */
+  const handleConfirmPermanentDelete = useCallback(async () => {
+    if (!purgeTarget) return;
+    await permanentlyDeleteAgent.mutateAsync(purgeTarget.id);
+    notify({
+      description: `Agent「${purgeTarget.name}」已彻底删除`,
+      variant: "success",
+    });
+    setPurgeTarget(null);
+  }, [purgeTarget, permanentlyDeleteAgent, notify]);
 
   const handleSelectAll = useCallback(() => {
     if (selectedAgentIds.size === agents.length) {
@@ -703,7 +759,8 @@ export function AgentListPage({
                 onSelect={toggleAgentSelection}
                 onClick={handleAgentClick}
                 onEdit={handleEdit}
-                onDelete={handleDelete}
+                onArchive={handleArchive}
+                onPermanentDelete={handlePermanentDelete}
                 onConvertSource={handleConvertSource}
               />
             </motion.div>
@@ -720,7 +777,8 @@ export function AgentListPage({
                 onSelect={toggleAgentSelection}
                 onClick={handleAgentClick}
                 onEdit={handleEdit}
-                onDelete={handleDelete}
+                onArchive={handleArchive}
+                onPermanentDelete={handlePermanentDelete}
                 onConvertSource={handleConvertSource}
               />
             </motion.div>
@@ -762,30 +820,41 @@ export function AgentListPage({
       />
 
       <AlertDialog
-        open={deleteTarget !== null}
+        open={archiveTarget !== null}
         onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
+          if (!open) setArchiveTarget(null);
         }}
       >
         <AlertDialogContent>
-          <AlertDialogTitle>确认删除</AlertDialogTitle>
+          <AlertDialogTitle>确认归档</AlertDialogTitle>
           <AlertDialogDescription>
-            确定要删除 Agent &ldquo;{lastDeleteTargetRef.current?.name}&rdquo;
-            吗？此操作不可撤销，所有关联数据将被永久移除。
+            确定要归档 Agent &ldquo;{lastArchiveTargetRef.current?.name}&rdquo;
+            吗？归档后 Agent 将变为只读，无法再编辑或发布，之后可在「已归档」中彻底删除。
           </AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              onClick={handleConfirmDelete}
-              disabled={deleteAgent.isPending}
+              onClick={handleConfirmArchive}
+              disabled={archiveAgent.isPending}
             >
-              {deleteAgent.isPending && <Loader2 className="animate-spin" />}
-              删除
+              {archiveAgent.isPending && <Loader2 className="animate-spin" />}
+              归档
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <PermanentDeleteDialog
+        open={purgeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setPurgeTarget(null);
+        }}
+        name={lastPurgeTargetRef.current?.name ?? ""}
+        consequences={AGENT_PURGE_CONSEQUENCES}
+        isPending={permanentlyDeleteAgent.isPending}
+        onConfirm={handleConfirmPermanentDelete}
+      />
     </PageContainer>
   );
 }

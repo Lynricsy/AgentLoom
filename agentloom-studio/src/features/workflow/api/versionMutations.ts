@@ -190,3 +190,21 @@ export function useArchiveWorkflow(workflowId: string) {
     gcTime: 0,
   });
 }
+
+/** 彻底删除已归档的工作流及其全部关联数据，不可恢复 */
+export function usePermanentlyDeleteWorkflow(workflowId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationKey: ["workflow", "permanentDelete", workflowId],
+    mutationFn: async () => {
+      await apiClient.delete(`workflow-definitions/${workflowId}/permanent`);
+    },
+    onSuccess: async () => {
+      queryClient.removeQueries({ queryKey: workflowKeys.detail(workflowId) });
+      queryClient.removeQueries({ queryKey: versionKeys.all(workflowId) });
+      await queryClient.invalidateQueries({ queryKey: workflowKeys.lists() });
+    },
+    gcTime: 0,
+  });
+}

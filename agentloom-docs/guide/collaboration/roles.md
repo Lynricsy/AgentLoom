@@ -30,7 +30,7 @@ docType: reference
 | -------------------------------------------- | ------------------------------- |
 | 查看工作流、版本、触发器、触发历史、介入策略 | 全部                            |
 | 新建、编辑画布、导入工作流                   | owner、admin、creator           |
-| 发布、保存版本、回滚版本、归档、删除工作流   | owner、admin                    |
+| 发布、保存版本、回滚版本、归档、彻底删除工作流 | owner、admin |
 | 运行工作流、导出工作流                       | owner、admin、creator、operator |
 | 新建、编辑、启停、删除触发器                 | owner、admin、creator           |
 | 新建、编辑、删除介入策略                     | owner、admin、creator           |
@@ -46,7 +46,7 @@ docType: reference
 | ------------------------------------ | ------------------------------- |
 | 查看 Agent 与版本                    | 全部                            |
 | 新建、编辑 Agent 画布                | owner、admin、creator           |
-| 发布、保存版本、回滚版本、删除 Agent | owner、admin                    |
+| 发布、保存版本、回滚版本、归档、彻底删除 Agent | owner、admin |
 | 查看对话                             | 全部                            |
 | 发起对话、发送消息、取消、删除对话   | owner、admin、creator、operator |
 | 查看 Agent API Key                   | owner、admin、creator           |
