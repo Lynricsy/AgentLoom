@@ -4,6 +4,7 @@ import type { AgentThinkingLevel } from '../agent-definition/agent-runtime-confi
 import type { DshReasoningEfforts } from '../llm/thinking-capability.util';
 import type { McpServerConfig } from '../agent/types/agent-session.types';
 import { PRIVATE_CLOUD_NO_AUTH_PLACEHOLDER } from '../llm/private-cloud-auth.constants';
+import { isOpenCodeGateway } from '../llm/opencode-gateway.util';
 import {
   appendTerminalPath,
   stripTerminalPath,
@@ -186,14 +187,23 @@ export function resolvePiProviderCompat(
   modelConfig: PiModelConfig,
   api: string,
 ): Record<string, unknown> | undefined {
+  // OpenCode 网关拒绝不带会话 ID 的对话请求；pi-ai 在该开关下把 sessionId 写入 x-session-affinity
+  const sessionAffinity = isOpenCodeGateway(
+    modelConfig.provider,
+    modelConfig.apiBaseUrl,
+  )
+    ? { sendSessionAffinityHeaders: true }
+    : undefined;
+
   if (!OPENAI_COMPAT_APIS.has(api)) {
-    return undefined;
+    return sessionAffinity;
   }
 
   return {
     supportsDeveloperRole: false,
     supportsReasoningEffort: false,
     maxTokensField: 'max_tokens',
+    ...sessionAffinity,
   };
 }
 

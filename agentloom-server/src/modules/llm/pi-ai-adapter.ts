@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { Injectable, Logger } from '@nestjs/common';
 import type { Api as PiApi, Model as PiModel } from '@earendil-works/pi-ai';
 
@@ -7,6 +9,10 @@ import { DecryptionBoundaryService } from '../api-key/decryption-boundary.servic
 import { PRIVATE_CLOUD_NO_AUTH_PLACEHOLDER } from './private-cloud-auth.constants';
 import { LlmProviderException, LlmTimeoutException } from './llm.exceptions';
 import { appendTerminalPath } from './llm-base-url.util';
+import {
+  isOpenCodeGateway,
+  OPENCODE_SESSION_HEADER,
+} from './opencode-gateway.util';
 import { ThinkingCapabilityService } from './thinking-capability.service';
 import {
   resolvePiModelApi,
@@ -153,6 +159,13 @@ export class PiAiAdapter {
     rawProtocol?: string;
   }): Promise<LanguageModelProvider> {
     const anonymousRequestMode = this.isAnonymousRequestMode(params);
+    // AI SDK 路径都是一次性调用（标题、RAG 生成、路由判定等），每次取模型即一个会话
+    const sessionHeaders = isOpenCodeGateway(
+      params.providerSlug,
+      params.baseUrl,
+    )
+      ? { [OPENCODE_SESSION_HEADER]: randomUUID() }
+      : undefined;
 
     switch (params.api) {
       case 'openai-completions': {
@@ -163,6 +176,7 @@ export class PiAiAdapter {
             ? { apiKey: PRIVATE_CLOUD_NO_AUTH_PLACEHOLDER }
             : {}),
           ...(params.baseUrl && { baseURL: params.baseUrl }),
+          ...(sessionHeaders && { headers: sessionHeaders }),
           ...(anonymousRequestMode && {
             fetch: this.createHeaderStrippingFetch(['authorization']),
           }),
@@ -179,6 +193,7 @@ export class PiAiAdapter {
             ? { apiKey: PRIVATE_CLOUD_NO_AUTH_PLACEHOLDER }
             : {}),
           ...(params.baseUrl && { baseURL: params.baseUrl }),
+          ...(sessionHeaders && { headers: sessionHeaders }),
           ...(anonymousRequestMode && {
             fetch: this.createHeaderStrippingFetch(['authorization']),
           }),
@@ -194,6 +209,7 @@ export class PiAiAdapter {
             ? { apiKey: PRIVATE_CLOUD_NO_AUTH_PLACEHOLDER }
             : {}),
           ...(params.baseUrl && { baseURL: params.baseUrl }),
+          ...(sessionHeaders && { headers: sessionHeaders }),
           ...(anonymousRequestMode && {
             fetch: this.createHeaderStrippingFetch([
               'authorization',

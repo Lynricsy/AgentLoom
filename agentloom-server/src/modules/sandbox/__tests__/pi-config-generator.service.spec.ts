@@ -269,6 +269,43 @@ describe('PiConfigGeneratorService', () => {
       );
     });
 
+    it('OpenCode 网关（按 baseUrl 识别）应开启会话亲和头，其他网关不开启', () => {
+      const generate = (cfg: PiModelConfig) =>
+        (
+          JSON.parse(service.generateModelsJson({ modelConfig: cfg })) as {
+            providers: Record<string, { compat?: Record<string, unknown> }>;
+          }
+        ).providers[cfg.provider].compat;
+
+      expect(
+        generate({
+          provider: 'custom',
+          model: 'deepseek-v4.1-flash',
+          apiProtocol: 'openai_chat',
+          apiBaseUrl: 'https://opencode.ai/inference/go/openai',
+        }),
+      ).toMatchObject({
+        maxTokensField: 'max_tokens',
+        sendSessionAffinityHeaders: true,
+      });
+      expect(
+        generate({
+          provider: 'custom',
+          model: 'qwen3.8-flash',
+          apiProtocol: 'anthropic',
+          apiBaseUrl: 'https://opencode.ai/inference/go/anthropic',
+        }),
+      ).toEqual({ sendSessionAffinityHeaders: true });
+      expect(
+        generate({
+          provider: 'custom',
+          model: 'm',
+          apiProtocol: 'openai_chat',
+          apiBaseUrl: 'https://notopencode.ai.example.com',
+        }),
+      ).not.toHaveProperty('sendSessionAffinityHeaders');
+    });
+
     it('includes apiKey env var name (not raw secret) in generated models.json', () => {
       const cfg: PiModelConfig = {
         provider: 'anthropic',

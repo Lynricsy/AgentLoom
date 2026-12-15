@@ -155,6 +155,31 @@ describe('PiAiAdapter', () => {
       expect(mockProviderFn.responses).not.toHaveBeenCalled();
     });
 
+    it('OpenCode 网关的一次性调用应携带 x-opencode-session，且每次取模型都是新会话', async () => {
+      const config = createConfig({
+        providerOverrides: {
+          slug: 'custom',
+          baseUrl: 'https://opencode.ai/inference/go/openai',
+          apiProtocol: 'openai_chat' as const,
+        },
+      });
+
+      await adapter.getModel(config, 'sk-key');
+      await adapter.getModel(config, 'sk-key');
+      await adapter.getModel(createConfig(), 'sk-key');
+
+      const sessions = mockCreateOpenAI.mock.calls.map(
+        ([options]) =>
+          (options as { headers?: Record<string, string> }).headers?.[
+            'x-opencode-session'
+          ],
+      );
+      expect(sessions[0]).toEqual(expect.any(String));
+      expect(sessions[1]).toEqual(expect.any(String));
+      expect(sessions[0]).not.toBe(sessions[1]);
+      expect(sessions[2]).toBeUndefined();
+    });
+
     it('应当为 openai_responses 协议使用 createOpenAI + provider.responses()', async () => {
       const result = await adapter.getModel(
         createConfig({
