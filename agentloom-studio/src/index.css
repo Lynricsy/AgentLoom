@@ -79,7 +79,9 @@
 
   /* 字体 */
   --font-sans: "Inter Variable", "Noto Sans SC Variable", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  /* JetBrains Mono 无中文字形：中文按字符回退到已打包的 Noto Sans SC，
+     否则落到系统等宽 CJK 字体，各平台字宽不一（Linux 上字距明显变宽） */
+  --font-mono: "JetBrains Mono Variable", "Noto Sans SC Variable", ui-monospace, monospace;
 
   /* 圆角层级 — 覆盖 Tailwind 默认刻度，并移除 2xl/3xl/4xl */
   --radius-xs: 4px; /* 行内 code、节点内微标签、Checkbox */
