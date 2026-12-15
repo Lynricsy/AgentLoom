@@ -22,14 +22,20 @@ const nodeShellMocks = vi.hoisted(() => ({
 
 const llmModuleMocks = vi.hoisted(() => {
   let mockApiKeys: Array<Record<string, unknown>> = [];
+  let mockProviders: Array<Record<string, unknown>> = [];
 
   return {
     mockUseLlmApiKeys: vi.fn(() => ({ data: mockApiKeys })),
+    mockUseLlmProviders: vi.fn(() => ({ data: mockProviders })),
     resetMockApiKeys: () => {
       mockApiKeys = [];
+      mockProviders = [];
     },
     setMockApiKeys: (next: Array<Record<string, unknown>>) => {
       mockApiKeys = next;
+    },
+    setMockProviders: (next: Array<Record<string, unknown>>) => {
+      mockProviders = next;
     },
   };
 });
@@ -41,6 +47,7 @@ vi.mock("@/features/llm", async () => {
   return {
     ...actual,
     useLlmApiKeys: llmModuleMocks.mockUseLlmApiKeys,
+    useLlmProviders: llmModuleMocks.mockUseLlmProviders,
   };
 });
 
@@ -383,6 +390,52 @@ describe("CanvasNodeShell", () => {
       within(node).queryByText("OpenAI · 默认 GPT-4o"),
     ).not.toBeInTheDocument();
     expect(within(node).queryByText("OpenAI: gpt-4o")).not.toBeInTheDocument();
+    expect(within(node).queryByText("缺少 API Key")).not.toBeInTheDocument();
+  });
+
+  it("treats a key bound on the provider as configured even when it is not marked default", () => {
+    // 「LLM 模型」页给提供商填写的 Key 写在 provider.apiKeyId 上，服务端优先用它
+    llmModuleMocks.setMockProviders([
+      { id: "provider-opencode", slug: "opencode-go", apiKeyId: "key-bound" },
+    ]);
+    llmModuleMocks.setMockApiKeys([
+      {
+        id: "key-bound",
+        provider: "opencode-go",
+        label: "OpenCode Go",
+        keyPreview: "sk-****",
+        isDefault: false,
+        status: "active",
+      },
+    ]);
+
+    renderNode(
+      {
+        ...createMockNodeData("llm-model"),
+        config: {
+          llmConfigId: "config-opencode",
+          name: "DeepSeek V4.1 Flash",
+          provider: "opencode-go",
+          modelName: "deepseek-v4.1-flash",
+          parameters: {
+            temperature: 0.4,
+            topP: 1,
+            frequencyPenalty: 0,
+            presencePenalty: 0,
+            stop: [],
+          },
+          apiKeyId: null,
+        },
+      },
+      { id: "llm-node-provider-key" },
+    );
+
+    const node = screen.getByTestId("canvas-node-llm-node-provider-key");
+
+    expect(node.querySelector('[data-slot="state"]')).toHaveAttribute(
+      "data-state",
+      "configured",
+    );
     expect(within(node).queryByText("缺少 API Key")).not.toBeInTheDocument();
   });
 

@@ -35,10 +35,11 @@ import { adaptModelEntityToInfo, isUsableChatModel } from "../types";
 // ============================================================================
 
 /** 获取所有 Provider */
-export function useLlmProviders() {
+export function useLlmProviders(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: llmProviderKeys.lists(),
     queryFn: fetchProviders,
+    enabled: options.enabled ?? true,
   });
 }
 

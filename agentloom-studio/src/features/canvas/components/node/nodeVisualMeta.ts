@@ -144,13 +144,13 @@ export function getNodeColorToken(
   nodeType: string,
   category: NodeCategory,
   rawConfig: Record<string, unknown>,
-  hasProviderDefaultKey = false,
+  hasProviderKey = false,
 ): string {
   if (nodeType !== "llm-model") {
     return getNodeAccentToken(nodeType, category);
   }
 
-  const state = getLlmConfigState(rawConfig, hasProviderDefaultKey);
+  const state = getLlmConfigState(rawConfig, hasProviderKey);
 
   switch (state) {
     case "unconfigured":

@@ -17,6 +17,7 @@ import {
   parseLlmModelConfig,
   ProviderIcon,
   useLlmApiKeys,
+  useLlmProviders,
 } from "@/features/llm";
 import { useNodeExecutionState } from "@/features/execution";
 import type { CanvasNode } from "../../types";
@@ -79,25 +80,35 @@ export const CanvasNodeShell = memo(function CanvasNodeShell({
   const lod = useLevelOfDetail();
   const llmConfig =
     data.nodeType === "llm-model" ? parseLlmModelConfig(data) : null;
-  const hasProviderDefaultKey = useMemo(() => {
+  const { data: providers = [] } = useLlmProviders({
+    enabled: !previewMode && data.nodeType === "llm-model",
+  });
+  // 与服务端解析顺序一致：提供商上绑定的 Key（「LLM 模型」页填写的 Key）优先，其次是该提供商的默认 Key
+  const hasProviderKey = useMemo(() => {
     if (!llmConfig) {
       return false;
     }
 
-    return activeApiKeys.some(
-      (apiKey) => apiKey.provider === llmConfig.provider && apiKey.isDefault,
+    return (
+      providers.some(
+        (provider) =>
+          provider.slug === llmConfig.provider && Boolean(provider.apiKeyId),
+      ) ||
+      activeApiKeys.some(
+        (apiKey) => apiKey.provider === llmConfig.provider && apiKey.isDefault,
+      )
     );
-  }, [activeApiKeys, llmConfig]);
+  }, [activeApiKeys, llmConfig, providers]);
   const llmState =
     data.nodeType === "llm-model"
-      ? getLlmConfigState(data, hasProviderDefaultKey)
+      ? getLlmConfigState(data, hasProviderKey)
       : null;
   const providerInfo = llmConfig ? getProviderInfo(llmConfig.provider) : null;
   const colorToken = getNodeColorToken(
     data.nodeType,
     config.category,
     data.config,
-    hasProviderDefaultKey,
+    hasProviderKey,
   );
   const inputPorts = Array.isArray(data.inputPorts)
     ? data.inputPorts

@@ -610,10 +610,11 @@ export function buildLlmNodePatch(model: LlmModelInfo): LlmNodeDataPatch {
 
 /**
  * 获取 LLM 配置状态 -- 画布节点用于决定显示样式。
+ * `hasProviderKey`：节点所属提供商已有可用 Key（提供商上绑定的 Key 或该提供商的默认 Key）。
  */
 export function getLlmConfigState(
   config: Record<string, unknown> | null | undefined,
-  hasProviderDefaultKey = false,
+  hasProviderKey = false,
 ) {
   const parsed = parseLlmModelConfig(config);
 
@@ -630,7 +631,7 @@ export function getLlmConfigState(
     if (
       parsed.authMethod === "api_key" &&
       !parsed.apiKeyId &&
-      !hasProviderDefaultKey
+      !hasProviderKey
     ) {
       return "warning" as const;
     }
@@ -638,7 +639,7 @@ export function getLlmConfigState(
     return "configured" as const;
   }
 
-  if (!parsed.apiKeyId && !hasProviderDefaultKey) {
+  if (!parsed.apiKeyId && !hasProviderKey) {
     return "warning" as const;
   }
 
