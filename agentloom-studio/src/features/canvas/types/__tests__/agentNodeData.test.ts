@@ -1,8 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  DEFAULT_AUTONOMY_CONFIG,
-  DEFAULT_OUTPUT_FORMAT_STRATEGY,
-} from "../../autonomy.types";
+import { DEFAULT_OUTPUT_FORMAT_STRATEGY } from "../../autonomy.types";
 import { createDefaultAgentNodeData } from "../../types";
 import type { AgentNodeData, AgentModelConfig } from "../../types";
 import { getNodeTypeConfig } from "../nodeTypeRegistry";
@@ -22,7 +19,8 @@ describe("createDefaultAgentNodeData", () => {
       connectedModelNodeId: null,
     });
 
-    expect(defaults.autonomyConfig).toEqual(DEFAULT_AUTONOMY_CONFIG);
+    // 画布不提供自治模式配置，新节点不得带默认模式，否则运行时会停在等待干预
+    expect(defaults).not.toHaveProperty("autonomyConfig");
     expect(defaults.outputFormatStrategy).toEqual(
       DEFAULT_OUTPUT_FORMAT_STRATEGY,
     );
@@ -37,7 +35,6 @@ describe("createDefaultAgentNodeData", () => {
     const partial: Pick<
       AgentNodeData,
       | "modelConfig"
-      | "autonomyConfig"
       | "outputFormatStrategy"
       | "toolBindings"
       | "knowledgeBindings"
@@ -50,9 +47,10 @@ describe("createDefaultAgentNodeData", () => {
     const defaults = createDefaultAgentNodeData();
 
     const extended: AgentNodeData["autonomyConfig"] = {
-      ...defaults.autonomyConfig,
       mode: "RULE_BASED",
       allowedInferenceFields: ["model"],
+      confirmationThreshold: 0.8,
+      fallbackStrategy: "REQUIRE_CONFIRMATION",
     };
     expect(extended).toMatchObject({
       mode: "RULE_BASED",
@@ -82,7 +80,6 @@ describe("createDefaultAgentNodeData", () => {
     expect(a.modelConfig).not.toBe(b.modelConfig);
     expect(a.toolBindings).not.toBe(b.toolBindings);
     expect(a.knowledgeBindings).not.toBe(b.knowledgeBindings);
-    expect(a.autonomyConfig).not.toBe(b.autonomyConfig);
     expect(a.outputFormatStrategy).not.toBe(b.outputFormatStrategy);
   });
 });

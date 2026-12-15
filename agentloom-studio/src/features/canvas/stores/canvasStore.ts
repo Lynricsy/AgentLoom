@@ -1360,10 +1360,14 @@ export const useCanvasStore = create<CanvasState & CanvasActions>()(
                               modelConfig: agentNodeData.modelConfig
                                 ? { ...agentNodeData.modelConfig }
                                 : agentNodeDefaults.modelConfig,
-                              autonomyConfig: {
-                                ...agentNodeDefaults.autonomyConfig,
-                                ...(agentNodeData.autonomyConfig ?? {}),
-                              },
+                              // 自治模式只保留节点原有的，不补默认值（缺省由服务端按最宽松处理）
+                              ...(agentNodeData.autonomyConfig
+                                ? {
+                                    autonomyConfig: {
+                                      ...agentNodeData.autonomyConfig,
+                                    },
+                                  }
+                                : {}),
                               outputFormatStrategy:
                                 agentNodeData.outputFormatStrategy
                                   ? { ...agentNodeData.outputFormatStrategy }

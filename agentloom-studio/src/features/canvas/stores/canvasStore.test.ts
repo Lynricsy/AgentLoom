@@ -859,7 +859,8 @@ describe('canvasStore', () => {
     expect(hydratedNode.data.modelConfig).toEqual({
       connectedModelNodeId: null,
     })
-    expect(hydratedNode.data.autonomyConfig).toEqual(createDefaultAgentNodeData().autonomyConfig)
+    // 快照里没有自治模式时不补默认值，保存回去后服务端仍按缺省（最宽松）执行
+    expect(hydratedNode.data).not.toHaveProperty('autonomyConfig')
     expect(hydratedNode.data.outputFormatStrategy).toEqual(createDefaultAgentNodeData().outputFormatStrategy)
     expect(hydratedNode.data.toolBindings).toEqual([])
     expect(hydratedNode.data.knowledgeBindings).toEqual([])
@@ -911,10 +912,7 @@ describe('canvasStore', () => {
     expect(hydratedNode.data.modelConfig).toEqual({
       connectedModelNodeId: 'model-node-1',
     })
-    expect(hydratedNode.data.autonomyConfig).toEqual({
-      ...createDefaultAgentNodeData().autonomyConfig,
-      mode: 'RULE_BASED',
-    })
+    expect(hydratedNode.data.autonomyConfig).toEqual({ mode: 'RULE_BASED' })
     expect(hydratedNode.data.outputFormatStrategy).toEqual({
       outputSchema: '{"type":"object"}',
       strictness: 'lenient',

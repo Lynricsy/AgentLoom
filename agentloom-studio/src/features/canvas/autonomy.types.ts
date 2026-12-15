@@ -54,16 +54,6 @@ export interface AutonomyResolutionResult {
   annotations: InferenceAnnotation[]
 }
 
-// ── 默认配置 ─────────────────────────────────────────────────────
-
-/** 默认自主决策配置：全手动确认模式 */
-export const DEFAULT_AUTONOMY_CONFIG: AutonomyConfig = {
-  mode: 'MANUAL_CONFIRM',
-  allowedInferenceFields: [],
-  confirmationThreshold: 0.8,
-  fallbackStrategy: 'REQUIRE_CONFIRMATION',
-} as const
-
 // ── 输出格式策略数据模型 ──────────────────────────────────────────
 
 export type OutputStrictness = 'strict' | 'flexible' | 'lenient'

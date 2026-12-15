@@ -1,5 +1,5 @@
 import type { Edge, Node, Viewport, XYPosition } from '@xyflow/react'
-import { DEFAULT_AUTONOMY_CONFIG, DEFAULT_OUTPUT_FORMAT_STRATEGY } from './autonomy.types'
+import { DEFAULT_OUTPUT_FORMAT_STRATEGY } from './autonomy.types'
 import type { AutonomyConfig, OutputFormatStrategy } from './autonomy.types'
 import type { NodeType, PortDefinition } from './types/nodeTypeRegistry'
 import type { PortDataType, TypeSchema } from './types/typeSchema'
@@ -37,7 +37,11 @@ export interface AgentModelConfig {
 
 export interface AgentNodeData extends CanvasNodeData {
   modelConfig: AgentModelConfig
-  autonomyConfig: AutonomyConfig
+  /**
+   * 只在节点数据本来带有时存在（导入文件、组织自治策略的批量降级）。画布不提供自治模式配置，
+   * 也不补默认值：缺省时服务端按最宽松的「LLM 建议」执行，补一个 MANUAL_CONFIRM 会让每次运行都停在等待干预。
+   */
+  autonomyConfig?: AutonomyConfig
   outputFormatStrategy: OutputFormatStrategy
   toolBindings: string[]
   knowledgeBindings: string[]
@@ -45,11 +49,10 @@ export interface AgentNodeData extends CanvasNodeData {
 
 export function createDefaultAgentNodeData(): Pick<
   AgentNodeData,
-  'modelConfig' | 'autonomyConfig' | 'outputFormatStrategy' | 'toolBindings' | 'knowledgeBindings'
+  'modelConfig' | 'outputFormatStrategy' | 'toolBindings' | 'knowledgeBindings'
 > {
   return {
     modelConfig: { connectedModelNodeId: null },
-    autonomyConfig: { ...DEFAULT_AUTONOMY_CONFIG },
     outputFormatStrategy: { ...DEFAULT_OUTPUT_FORMAT_STRATEGY },
     toolBindings: [],
     knowledgeBindings: [],
