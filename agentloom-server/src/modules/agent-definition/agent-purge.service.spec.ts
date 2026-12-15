@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { transactionStorage } from '../../common/interceptors/tenant-transaction.interceptor';
 import type { PurgeBlocker } from '../../common/utils/resource-purge.util';
 import {
@@ -69,6 +71,29 @@ describe('AgentPurgeService', () => {
     // 只做了查询：读定义 + 两类依赖
     expect(db.execute).toHaveBeenCalledTimes(3);
     expect(afterCommitHooks).toHaveLength(0);
+  });
+
+  it('请求用大写 UUID 时，依赖查找与删除都用库里的规范小写 ID，被引用时仍返回 409', async () => {
+    db.execute
+      .mockResolvedValueOnce(agentRow('archived'))
+      .mockResolvedValueOnce([
+        { kind: 'workflow', id: 'wf-1', name: '客服工单智能分诊' },
+      ])
+      .mockResolvedValueOnce([]);
+
+    await expect(
+      transactionStorage.run({ db: db as never, afterCommitHooks }, () =>
+        service.purge(AGENT_ID.toUpperCase(), 'user-1'),
+      ),
+    ).rejects.toBeInstanceOf(AgentPurgeBlockedException);
+
+    const dialect = new PgDialect();
+    const [graphQuery, runtimeQuery] = db.execute.mock.calls
+      .slice(1)
+      .map(([query]) => dialect.sqlToQuery(query as SQL));
+    expect(graphQuery?.params).toContain(AGENT_ID);
+    expect(graphQuery?.params).not.toContain(AGENT_ID.toUpperCase());
+    expect(runtimeQuery?.params).not.toContain(AGENT_ID.toUpperCase());
   });
 
   it('无依赖时删除 ACP 会话与定义行', async () => {

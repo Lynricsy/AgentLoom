@@ -39,7 +39,7 @@ export class WorkflowPurgeService {
     private readonly redisCacheService: RedisCacheService,
   ) {}
 
-  async purge(workflowId: string, userId: string): Promise<void> {
+  async purge(requestedId: string, userId: string): Promise<void> {
     const db = getTenantDb(this.db);
 
     // 行锁：与编辑 / 发布的 UPDATE 互斥，提交后它们看到行已不存在
@@ -51,13 +51,15 @@ export class WorkflowPurgeService {
     }>(sql`
       SELECT id::text, tenant_id::text, name, status::text
       FROM workflow_definitions
-      WHERE id = ${workflowId}
+      WHERE id = ${requestedId}
       FOR UPDATE
     `);
 
     if (!workflow) {
-      throw new WorkflowNotFoundException(workflowId);
+      throw new WorkflowNotFoundException(requestedId);
     }
+    // 请求里的 UUID 可能是大写（uuid 列比较不区分大小写），之后的文本查找、删除与缓存键一律用库里的规范小写形式
+    const workflowId = workflow.id;
     if (workflow.status !== 'archived') {
       throw new WorkflowNotArchivedException(workflowId);
     }

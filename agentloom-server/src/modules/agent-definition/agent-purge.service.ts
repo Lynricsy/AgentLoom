@@ -33,7 +33,7 @@ export class AgentPurgeService {
 
   constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
 
-  async purge(agentId: string, userId: string): Promise<void> {
+  async purge(requestedId: string, userId: string): Promise<void> {
     const db = getTenantDb(this.db);
 
     // 行锁：与编辑 / 发布的 UPDATE 互斥，提交后它们看到行已不存在
@@ -45,13 +45,15 @@ export class AgentPurgeService {
     }>(sql`
       SELECT id::text, tenant_id::text, name, status::text
       FROM agent_definitions
-      WHERE id = ${agentId}
+      WHERE id = ${requestedId}
       FOR UPDATE
     `);
 
     if (!agent) {
-      throw new AgentNotFoundException(agentId);
+      throw new AgentNotFoundException(requestedId);
     }
+    // 请求里的 UUID 可能是大写（uuid 列比较不区分大小写），之后的文本查找与删除一律用库里的规范小写形式
+    const agentId = agent.id;
     if (agent.status !== 'archived') {
       throw new AgentNotArchivedException(agentId);
     }
@@ -65,7 +67,7 @@ export class AgentPurgeService {
     }
 
     await db.execute(
-      sql`DELETE FROM acp_conversation_sessions WHERE agent_id = ${agentId}`,
+      sql`DELETE FROM acp_conversation_sessions WHERE lower(agent_id) = ${agentId}`,
     );
     await db.execute(sql`DELETE FROM agent_definitions WHERE id = ${agentId}`);
 
