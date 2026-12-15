@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, desc, eq, gte } from 'drizzle-orm';
 
+import { DomainException } from '../../common/exceptions/domain.exception';
 import { getTenantDb } from '../../common/providers/tenant-aware-db.provider';
 import { DRIZZLE, type DrizzleDB } from '../../database/database.module';
 import * as schema from '../../database/schema';
@@ -11,7 +12,20 @@ import {
   type MarketplaceReviewResult,
 } from '../../database/schema';
 import type { WorkflowVersionSnapshot } from '../../database/schema/workflow-versions.schema';
+import {
+  getRuntimeNodeData,
+  readFirstString,
+} from '../execution/node-value.util';
 import { getWorkflowAgentDefinitionId } from '../execution/workflow-runtime-input.util';
+import {
+  findUnportableAgentBinding,
+  listSubAgentRefs,
+  type ImportedSubAgentRef,
+} from '../workflow-definition/utils/imported-agent-portability.util';
+import {
+  WorkflowImportSourceResolverService,
+  type ImportedWorkflowAgentSourceRecord,
+} from '../workflow-definition/workflow-import-source-resolver.service';
 import {
   findLegacyLlmAgentNodeIds,
   LEGACY_LLM_AGENT_MIGRATION_DETAIL,
@@ -21,7 +35,10 @@ import {
 export class MarketplaceReviewService {
   private readonly logger = new Logger(MarketplaceReviewService.name);
 
-  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    private readonly sourceResolver: WorkflowImportSourceResolverService,
+  ) {}
 
   private get tenantDb(): DrizzleDB {
     return getTenantDb(this.db);
@@ -79,7 +96,10 @@ export class MarketplaceReviewService {
     const versionBlocking = versionChecks.some((c) => c.status === 'failed');
 
     if (!versionBlocking) {
-      const canvasChecks = await this.checkCanvasStructure(workflowVersionId);
+      const canvasChecks = await this.checkCanvasStructure(
+        tenantId,
+        workflowVersionId,
+      );
       checks.push(...canvasChecks);
 
       const executionCheck = await this.checkRecentExecution(
@@ -193,6 +213,7 @@ export class MarketplaceReviewService {
   }
 
   private async checkCanvasStructure(
+    tenantId: string,
     workflowVersionId: string,
   ): Promise<MarketplaceReviewCheck[]> {
     const checks: MarketplaceReviewCheck[] = [];
@@ -299,7 +320,92 @@ export class MarketplaceReviewService {
       );
     }
 
+    checks.push(
+      await this.checkAgentDependencyPortability(
+        tenantId,
+        agentNodes.flatMap((node): ImportedSubAgentRef[] => {
+          const data = this.isRecord(node.data) ? node.data : {};
+          const agentDefinitionId = getWorkflowAgentDefinitionId(data);
+          if (!agentDefinitionId) {
+            return [];
+          }
+          const runtimeNodeData = getRuntimeNodeData(data);
+          return [
+            {
+              agentDefinitionId,
+              agentVersionId: readFirstString(
+                runtimeNodeData.agentVersionId,
+                runtimeNodeData.agent_version_id,
+              ),
+            },
+          ];
+        }),
+      ),
+    );
+
     return checks;
+  }
+
+  /**
+   * 上架的工作流要能被其他组织安装：沿 Agent 节点及其子 Agent 逐个按安装时的判据检查，
+   * 任一依赖 Agent 绑定了租户私有资源（知识库、记忆、MCP、Skill、工作区、持久化沙箱）即不通过，
+   * 避免条目上架后所有安装都以 409 失败。
+   */
+  private async checkAgentDependencyPortability(
+    tenantId: string,
+    roots: ImportedSubAgentRef[],
+  ): Promise<MarketplaceReviewCheck> {
+    const pending = [...roots];
+    const visited = new Set<string>();
+
+    while (pending.length > 0) {
+      const ref = pending.pop()!;
+      const key = `${ref.agentDefinitionId}:${ref.agentVersionId ?? 'published'}`;
+      if (visited.has(key)) {
+        continue;
+      }
+      visited.add(key);
+
+      let source: ImportedWorkflowAgentSourceRecord;
+      try {
+        source = await this.sourceResolver.loadAgentSource({
+          sourceTenantId: tenantId,
+          sourceAgentDefinitionId: ref.agentDefinitionId,
+          sourceAgentVersionId: ref.agentVersionId,
+          sourceDb: this.tenantDb,
+        });
+      } catch (error) {
+        if (error instanceof DomainException) {
+          return this.fail(
+            'WORKFLOW_AGENT_DEPENDENCY_NOT_PORTABLE',
+            error.detail,
+            {
+              fixHint: '请确认依赖的 Agent 存在且已发布',
+            },
+          );
+        }
+        throw error;
+      }
+
+      const unportable = findUnportableAgentBinding(source);
+      if (unportable) {
+        return this.fail(
+          'WORKFLOW_AGENT_DEPENDENCY_NOT_PORTABLE',
+          unportable.detail,
+          {
+            fixHint:
+              '其他组织安装时无法迁移该绑定。请从该 Agent 中移除绑定并重新发布，再让工作流引用新版本',
+          },
+        );
+      }
+
+      pending.push(...listSubAgentRefs(source.snapshot));
+    }
+
+    return this.pass(
+      'WORKFLOW_AGENT_DEPENDENCY_NOT_PORTABLE',
+      '依赖的 Agent 均可随工作流安装迁移',
+    );
   }
 
   private async checkRecentExecution(

@@ -38,6 +38,7 @@ import { getWorkflowAgentDefinitionId } from '../execution/workflow-runtime-inpu
 import { OrganizationAutonomyPolicyService } from '../organization/organization-autonomy-policy.service';
 import { generateSlug, appendSlugSuffix } from '../organization/slug.utils';
 import { cloneDefinitionWithNewIds } from './utils/clone-template.utils';
+import { findUnportableAgentBinding } from './utils/imported-agent-portability.util';
 import { normalizeWorkflowNodesAndEdges } from './utils/normalize-workflow-graph.utils';
 import { sanitizeDefinition } from './utils/sanitize-export.utils';
 import type { CreateWorkflowDefinitionDto } from './dto/create-workflow-definition.dto';
@@ -992,19 +993,19 @@ export class WorkflowImportService {
         sourceDb: this.db,
       });
 
-      if (source.workspaceSnapshotId || source.snapshot.workspaceSnapshotId) {
+      const unportable = findUnportableAgentBinding(source);
+      if (unportable) {
         throw new DomainException({
-          type: 'https://agentloom.dev/errors/workflow-import-agent-workspace-unsupported',
-          title: '工作流依赖 Agent 包含工作区绑定',
+          ...unportable,
           status: HttpStatus.CONFLICT,
-          detail: `依赖 Agent「${source.name}」包含工作区快照绑定，当前无法随工作流安装自动迁移`,
         });
       }
 
-      const sandboxConfig = this.sanitizeImportedAgentSandboxConfig(
-        source.sandboxConfig ?? source.snapshot.sandboxConfig ?? null,
-        source.name,
-      );
+      const sourceSandboxConfig =
+        source.sandboxConfig ?? source.snapshot.sandboxConfig ?? null;
+      const sandboxConfig = sourceSandboxConfig
+        ? cloneJson(sourceSandboxConfig)
+        : null;
       const clonedCanvas = cloneDefinitionWithNewIds({
         nodes: cloneJson(source.snapshot.nodes),
         edges: cloneJson(source.snapshot.edges),
@@ -1061,74 +1062,6 @@ export class WorkflowImportService {
               dbClient: params.dbClient,
               sourceAgentName: source.name,
             });
-            break;
-          }
-
-          case 'knowledge-base': {
-            if (
-              this.readFirstString(
-                runtimeNodeData.knowledgeBaseId,
-                runtimeNodeData.knowledge_base_id,
-              )
-            ) {
-              throw new DomainException({
-                type: 'https://agentloom.dev/errors/workflow-import-agent-knowledge-unsupported',
-                title: '工作流依赖 Agent 包含知识库绑定',
-                status: HttpStatus.CONFLICT,
-                detail: `依赖 Agent「${source.name}」包含知识库节点，当前无法随工作流安装自动迁移`,
-              });
-            }
-            break;
-          }
-
-          case 'memory': {
-            if (
-              this.readFirstString(
-                runtimeNodeData.memoryInstanceId,
-                runtimeNodeData.memory_instance_id,
-              )
-            ) {
-              throw new DomainException({
-                type: 'https://agentloom.dev/errors/workflow-import-agent-memory-unsupported',
-                title: '工作流依赖 Agent 包含记忆绑定',
-                status: HttpStatus.CONFLICT,
-                detail: `依赖 Agent「${source.name}」包含记忆节点，当前无法随工作流安装自动迁移`,
-              });
-            }
-            break;
-          }
-
-          case 'mcp-tool': {
-            if (
-              this.readFirstString(
-                runtimeNodeData.mcpServerConfigId,
-                runtimeNodeData.mcp_server_config_id,
-              )
-            ) {
-              throw new DomainException({
-                type: 'https://agentloom.dev/errors/workflow-import-agent-mcp-unsupported',
-                title: '工作流依赖 Agent 包含 MCP 绑定',
-                status: HttpStatus.CONFLICT,
-                detail: `依赖 Agent「${source.name}」包含 MCP 工具节点，当前无法随工作流安装自动迁移`,
-              });
-            }
-            break;
-          }
-
-          case 'skill': {
-            if (
-              this.readFirstString(
-                runtimeNodeData.skillId,
-                runtimeNodeData.skill_id,
-              )
-            ) {
-              throw new DomainException({
-                type: 'https://agentloom.dev/errors/workflow-import-agent-skill-unsupported',
-                title: '工作流依赖 Agent 包含 Skill 绑定',
-                status: HttpStatus.CONFLICT,
-                detail: `依赖 Agent「${source.name}」包含 Skill 节点，当前无法随工作流安装自动迁移`,
-              });
-            }
             break;
           }
 
@@ -1381,26 +1314,6 @@ export class WorkflowImportService {
       setNodeConfigField(node, 'versionLabel', 'published');
       setNodeConfigField(node, 'agentRuntimeMode', created.runtimeMode);
     }
-  }
-
-  private sanitizeImportedAgentSandboxConfig(
-    sandboxConfig: schema.SandboxConfig | null,
-    agentName: string,
-  ): schema.SandboxConfig | null {
-    if (!sandboxConfig) {
-      return null;
-    }
-
-    if (sandboxConfig.restoreWorkspaceId || sandboxConfig.persistentSandboxId) {
-      throw new DomainException({
-        type: 'https://agentloom.dev/errors/workflow-import-agent-sandbox-binding-unsupported',
-        title: '工作流依赖 Agent 包含持久化沙箱绑定',
-        status: HttpStatus.CONFLICT,
-        detail: `依赖 Agent「${agentName}」包含工作区或持久化沙箱绑定，当前无法随工作流安装自动迁移`,
-      });
-    }
-
-    return cloneJson(sandboxConfig);
   }
 
   private async insertImportedWorkflowAgentDefinition(

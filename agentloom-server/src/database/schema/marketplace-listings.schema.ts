@@ -58,6 +58,8 @@ export type MarketplaceReviewCode =
   | 'WORKFLOW_CRITICAL_CONFIG_INCOMPLETE'
   // 遗留节点需要独立审核码，避免被普通 Agent 绑定失败掩盖真实迁移原因。
   | 'WORKFLOW_LEGACY_LLM_AGENT_DETECTED'
+  // 依赖 Agent 绑定了无法随安装迁移的租户资源，其他组织安装必然失败
+  | 'WORKFLOW_AGENT_DEPENDENCY_NOT_PORTABLE'
   | 'RECENT_SUCCESSFUL_EXECUTION_MISSING'
   | 'TITLE_INVALID'
   | 'SUMMARY_INVALID'

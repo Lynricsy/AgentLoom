@@ -31,6 +31,6 @@ import { WorkflowVersionRepository } from './workflow-version.repository';
     WorkflowPublishService,
     WorkflowVersionService,
   ],
-  exports: [WorkflowVersionService],
+  exports: [WorkflowVersionService, WorkflowImportSourceResolverService],
 })
 export class WorkflowDefinitionModule {}

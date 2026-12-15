@@ -3,12 +3,18 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import * as crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DomainException } from '../../common/exceptions/domain.exception';
 import { DRIZZLE } from '../../database/database.module';
+import type { AgentVersionSnapshot } from '../../database/schema/agent-definitions.schema';
 import {
   MARKETPLACE_REVIEW_LIMITS,
   type MarketplaceReviewResult,
 } from '../../database/schema/marketplace-listings.schema';
 import type { WorkflowVersionSnapshot } from '../../database/schema/workflow-versions.schema';
+import {
+  WorkflowImportSourceResolverService,
+  type ImportedWorkflowAgentSourceRecord,
+} from '../workflow-definition/workflow-import-source-resolver.service';
 import { MarketplaceReviewService } from './marketplace-review.service';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
@@ -129,6 +135,33 @@ function createExecutionSelectChain(
   return { from, where, orderBy, limit };
 }
 
+function createAgentSource(
+  agentDefinitionId: string,
+  nodes: AgentVersionSnapshot['nodes'] = [],
+): ImportedWorkflowAgentSourceRecord {
+  return {
+    agentDefinitionId,
+    sourceTenantId: TENANT_ID,
+    sourceVersionId: `${agentDefinitionId}-version`,
+    name: `Agent ${agentDefinitionId}`,
+    description: null,
+    icon: null,
+    runtimeMode: 'no_sandbox',
+    sandboxConfig: null,
+    workspaceSnapshotId: null,
+    snapshot: {
+      nodes,
+      edges: [],
+      viewport: null,
+      metadata: {
+        nodeCount: nodes.length,
+        edgeCount: 0,
+        createdFromVersion: 1,
+      },
+    },
+  };
+}
+
 function getCheck(result: MarketplaceReviewResult, code: string) {
   const check = result.checks.find((item) => item.code === code);
 
@@ -142,6 +175,7 @@ function getCheck(result: MarketplaceReviewResult, code: string) {
 describe('MarketplaceReviewService', () => {
   let service: MarketplaceReviewService;
   let db: Record<string, ReturnType<typeof vi.fn>>;
+  let loadAgentSource: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -159,8 +193,20 @@ describe('MarketplaceReviewService', () => {
       ),
     };
 
+    loadAgentSource = vi.fn(
+      async (params: { sourceAgentDefinitionId: string }) =>
+        createAgentSource(params.sourceAgentDefinitionId),
+    );
+
     const module: TestingModule = await Test.createTestingModule({
-      providers: [MarketplaceReviewService, { provide: DRIZZLE, useValue: db }],
+      providers: [
+        MarketplaceReviewService,
+        { provide: DRIZZLE, useValue: db },
+        {
+          provide: WorkflowImportSourceResolverService,
+          useValue: { loadAgentSource },
+        },
+      ],
     }).compile();
 
     service = module.get(MarketplaceReviewService);
@@ -195,7 +241,7 @@ describe('MarketplaceReviewService', () => {
     expect(result.reviewedAt).toBe(NOW.toISOString());
     expect(result.recentSuccessfulExecutionId).toBe(EXECUTION_ID);
     expect(result.recentSuccessfulExecutionAt).toBe(NOW.toISOString());
-    expect(result.checks).toHaveLength(9);
+    expect(result.checks).toHaveLength(10);
     expect(result.checks.every((check) => check.status === 'passed')).toBe(
       true,
     );
@@ -521,6 +567,117 @@ describe('MarketplaceReviewService', () => {
     expect(getCheck(result, 'WORKFLOW_CRITICAL_CONFIG_INCOMPLETE').status).toBe(
       'passed',
     );
+  });
+
+  describe('依赖 Agent 可迁移性', () => {
+    function mockPublishedCanvas() {
+      db.select
+        .mockReturnValueOnce(createSelectChain([createVersionRecord()]))
+        .mockReturnValueOnce(
+          createSelectChain([{ snapshot: createWorkflowSnapshot() }]),
+        )
+        .mockReturnValueOnce(
+          createExecutionSelectChain([createExecutionRecord()]),
+        );
+    }
+
+    it('依赖 Agent 绑定知识库时审核不通过，避免上架后无法被其他组织安装', async () => {
+      loadAgentSource.mockResolvedValueOnce(
+        createAgentSource('agent-def-default', [
+          {
+            id: 'kb',
+            type: 'knowledge-base',
+            position: { x: 0, y: 0 },
+            data: { config: { knowledgeBaseId: 'kb-1' } },
+          },
+        ]),
+      );
+      mockPublishedCanvas();
+
+      const result = await service.review(
+        TENANT_ID,
+        VERSION_ID,
+        createMetadata(),
+      );
+
+      expect(result.outcome).toBe('failed');
+      expect(
+        getCheck(result, 'WORKFLOW_AGENT_DEPENDENCY_NOT_PORTABLE'),
+      ).toMatchObject({
+        status: 'failed',
+        message: expect.stringContaining('包含知识库节点'),
+      });
+      expect(loadAgentSource).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceTenantId: TENANT_ID,
+          sourceAgentDefinitionId: 'agent-def-default',
+          sourceAgentVersionId: 'agent-version-default',
+        }),
+      );
+    });
+
+    it('递归检查子 Agent 的绑定', async () => {
+      loadAgentSource
+        .mockResolvedValueOnce(
+          createAgentSource('agent-def-default', [
+            {
+              id: 'sub',
+              type: 'sub-agent',
+              position: { x: 0, y: 0 },
+              data: { agentDefinitionId: 'child-agent' },
+            },
+          ]),
+        )
+        .mockResolvedValueOnce(
+          createAgentSource('child-agent', [
+            {
+              id: 'mem',
+              type: 'memory',
+              position: { x: 0, y: 0 },
+              data: { memoryInstanceId: 'mem-1' },
+            },
+          ]),
+        );
+      mockPublishedCanvas();
+
+      const result = await service.review(
+        TENANT_ID,
+        VERSION_ID,
+        createMetadata(),
+      );
+
+      expect(
+        getCheck(result, 'WORKFLOW_AGENT_DEPENDENCY_NOT_PORTABLE'),
+      ).toMatchObject({
+        status: 'failed',
+        message: expect.stringContaining('Agent child-agent'),
+      });
+    });
+
+    it('依赖 Agent 未发布时给出解析失败原因', async () => {
+      loadAgentSource.mockRejectedValueOnce(
+        new DomainException({
+          type: 'https://agentloom.dev/errors/workflow-import-agent-not-published',
+          title: '工作流依赖 Agent 尚未发布',
+          status: 409,
+          detail: '依赖 Agent「草稿」没有可执行的发布版本',
+        }),
+      );
+      mockPublishedCanvas();
+
+      const result = await service.review(
+        TENANT_ID,
+        VERSION_ID,
+        createMetadata(),
+      );
+
+      expect(
+        getCheck(result, 'WORKFLOW_AGENT_DEPENDENCY_NOT_PORTABLE'),
+      ).toMatchObject({
+        status: 'failed',
+        message: '依赖 Agent「草稿」没有可执行的发布版本',
+      });
+    });
   });
 
   it('应支持嵌套 config 中的 workflow-agent 引用字段', async () => {
